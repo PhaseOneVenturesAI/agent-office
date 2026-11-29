@@ -1,4 +1,5 @@
-import { guardT3Creation } from './t3/availability.js';
+import { t3Greeting } from './t3/greeting.js';
+import { guardT3Creation, startT3Project } from './t3/availability.js';
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -46,7 +47,7 @@ export class LinkProjects {
   }
   private async perform(f: ProjectCommand): Promise<LinkProject & { greeting?: string }> {
     const registry = projectRegistry(this.config), entries = Object.entries(registry.projects) as [string, any][];
-    if (f.t === 'project.new' || f.t === 'project.add') guardT3Creation(this.config);
+    const useT3 = (f.t === 'project.new' || f.t === 'project.add') && await guardT3Creation(this.config);
     if (f.t === 'project.new') {
       const dir = this.folder(projectFolder(f.name)!);
       if (entries.some(([name]) => name.toLowerCase() === f.name.toLowerCase())) throw Error('A project with that name is already registered');
@@ -54,9 +55,9 @@ export class LinkProjects {
       try { mkdirSync(dir); } catch { throw Error('That folder already exists; use Add your project'); }
       await this.run('git', ['init', '-b', 'main'], dir);
       mkdirSync(path.join(dir, '.agent-office'), { mode: 0o700 });
-      const p: LinkProject = { name: f.name, path: dir, localState: 'draft', office: 'draft', leadSessionId: randomUUID() };
+      const p: LinkProject = { name: f.name, path: dir, localState: 'draft', office: 'draft', ...(useT3 ? await startT3Project(this.config, f.name, dir) : { leadSessionId: randomUUID() }) };
       saveProject(this.config, p); writeRequest(this.config, 'new-project', f.id, p);
-      const greeting = await this.start(this.config, dir, p.leadSessionId!, STUDIO_PROMPT, this.abort.signal);
+      const greeting = useT3 ? await t3Greeting(this.config.home, p.t3ThreadId!, this.abort.signal) : await this.start(this.config, dir, p.leadSessionId!, STUDIO_PROMPT, this.abort.signal);
       return { ...p, greeting };
     }
     if (f.t === 'project.open') {
@@ -96,15 +97,21 @@ export class LinkProjects {
     const existing = entries.find(([, p]) => canonical(p?.path) === canonical(dir));
     if (existing?.[1].office === 'hidden' || ['archived', 'remote-only'].includes(existing?.[1].localState)) throw Error('This project is hidden or archived in the harness registry');
     const registered = existing?.[1];
-    if (registered?.transport === 't3') throw Error('This project already uses T3; its lead must be managed in T3');
+    if (registered?.transport === 't3') {
+      const p: LinkProject = { ...registered, name: existing![0], path: dir, url: `https://github.com/${repo}`, localState: 'present' };
+      saveProject(this.config, p); return p;
+    }
     // A pending harness registration must never start a second office-created lead.
     const own = Object.values(optionalRegistry(linkRegistryFile(this.config.home)).projects).find((p: any) => canonical(p?.path) === canonical(dir)) as LinkProject | undefined;
     const session = registered?.leadSessionId ?? registered?.leadThreadId ?? (!registered?.leadAppSession ? own?.leadSessionId : undefined);
     const hasLead = session || registered?.leadAppSession;
     const p: LinkProject = { name: existing?.[0] ?? folder.slice(0, 60), path: dir, url: `https://github.com/${repo}`, localState: 'present', ...(session ? { leadSessionId: session } : {}) };
-    if (!hasLead) p.leadSessionId = randomUUID();
+    if (!hasLead) {
+      if (useT3) Object.assign(p, await startT3Project(this.config, p.name, dir));
+      else p.leadSessionId = randomUUID();
+    }
     saveProject(this.config, p); writeRequest(this.config, 'add-project', f.id, p);
-    const greeting = hasLead ? undefined : await this.start(this.config, dir, p.leadSessionId!, MAIN_LEAD_PROMPT, this.abort.signal);
+    const greeting = hasLead ? undefined : useT3 ? await t3Greeting(this.config.home, p.t3ThreadId!, this.abort.signal) : await this.start(this.config, dir, p.leadSessionId!, MAIN_LEAD_PROMPT, this.abort.signal);
     return { ...p, greeting };
   }
 }

@@ -2,13 +2,15 @@ import { readT3Token, T3Error } from './token.js';
 
 export const T3_ENDPOINT = 'http://127.0.0.1:3773/mcp';
 const MAX_BYTES = 4 * 1024 * 1024;
-interface Rpc { id?: number; result?: any; error?: unknown }
+interface Rpc { id?: number; result?: any; error?: unknown; method?: string; params?: any }
 /** Minimal Streamable HTTP client. No redirects, discovery URLs, CLI, or subscription stream. */
 export class T3Client {
   private session?: string;
   private sequence = 0;
   private initializing?: Promise<void>;
   private generation = 0;
+  private notifications: Rpc[] = [];
+  drainNotifications() { return this.notifications.splice(0); }
   constructor(private home: string, private endpoint = T3_ENDPOINT) {
     if (endpoint !== T3_ENDPOINT && !process.env.NODE_TEST_CONTEXT) throw new T3Error('T3 endpoint is fixed to localhost');
     const url = new URL(endpoint);
@@ -46,7 +48,14 @@ export class T3Client {
             while ((boundary = buffer.indexOf('\n\n')) >= 0) {
               const event = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
               const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
-              if (data) { const rpc = JSON.parse(data) as Rpc; if (rpc.id === id) return result(rpc); }
+              if (data) {
+                const rpc = JSON.parse(data) as Rpc;
+                if (rpc.id === id) return result(rpc);
+                if (rpc.method?.startsWith('notifications/events/')) {
+                  this.notifications.push(rpc);
+                  if (this.notifications.length > 1000) this.notifications = [{ method: 'notifications/events/active', params: { truncated: true } }];
+                }
+              }
             }
           }
           if (chunk.done) break;
@@ -66,6 +75,9 @@ export class T3Client {
       await this.post('notifications/initialized', undefined, true);
     })();
     try { await this.initializing; } catch (e) { this.reset(); throw e; }
+  }
+  async rpc<T>(method: string, params: Record<string, unknown>): Promise<T> {
+    await this.ready(); return this.post(method, params);
   }
   async call<T>(name: string, args: Record<string, unknown>): Promise<T> {
     await this.ready();

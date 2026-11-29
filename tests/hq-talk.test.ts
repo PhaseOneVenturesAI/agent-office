@@ -97,7 +97,7 @@ test('admitted node only; pass on uses same relay and manager label; all client 
   const visible = talkView(f.ctx,outsider)!; assert.equal(visible.leads.length,2); assert.equal(visible.manager,false);
   for (const c of [owner,manager,outsider]) assert.doesNotMatch(JSON.stringify(talkView(f.ctx,c)),/private-session|private-dept|\/Users|sessionId|computerId/);
   f.ws.close();
-  assert.equal(f.mac.talk.view('owner','project:Project:ceo','owner')?.at(-1)?.error,'Your Mac link is offline');
+  assert.equal(f.mac.talk.view('owner','project:Project:ceo','owner')?.at(-1)?.state,'queued');
 });
 
 test('simultaneous leads correlate by UUID; no reply timeout frees only the waiting lead', t => {
@@ -136,4 +136,41 @@ test('project coworkers and visiting managers are watch-only; HQ managers retain
     assert.throws(() => sendManagerMessage(f.ctx, viewer, id, 'forged held'), /HQ only/);
     assert.equal(f.ws.sent.length, before);
   }
+});
+
+
+test('same-owner admitted reconnect accepts state and reply; offline grace lasts two minutes', t => {
+  let now = 0, current: string | undefined = 'old';
+  const admitted = new Map([['old', 'owner'], ['new', 'owner'], ['outsider', 'other']]);
+  const relay = new HQTalk(folder(t), id => id === 'owner', () => current, () => true, () => {}, () => now,
+    (node, owner) => admitted.get(node) === owner);
+  const a = relay.submit('owner', lead, 'Reconnect', 'Jonathan');
+  current = undefined; relay.sweep(() => false);
+  now = 119999; relay.sweep(() => false);
+  assert.equal(relay.view('owner', 'main', 'owner')?.[0].state, 'queued');
+  assert.equal(relay.accept('unadmitted', 'owner', { t: 'lead.reply', id: a.id, text: 'bad' }), false);
+  assert.equal(relay.accept('outsider', 'other', { t: 'lead.reply', id: a.id, text: 'bad' }), false);
+  assert.equal(relay.accept('outsider', 'owner', { t: 'lead.reply', id: a.id, text: 'bad' }), false);
+  current = 'new';
+  assert.equal(relay.accept('new', 'owner', { t: 'lead.state', id: a.id, state: 'working', path: 't3' }), true);
+  assert.equal(relay.accept('new', 'owner', { t: 'lead.reply', id: a.id, text: 'recovered' }), true);
+  const b = relay.submit('owner', lead, 'Offline', 'Jonathan');
+  current = undefined; relay.sweep(() => false);
+  now += 120000; relay.sweep(() => false);
+  assert.equal(relay.view('owner', 'main', 'owner')?.at(-1)?.error, 'Your Mac link is offline');
+  assert.equal(relay.accept('new', 'owner', { t: 'lead.reply', id: b.id, text: 'late' }), false);
+});
+
+test('Mac relay keeps admission enforcement when a replacement node replies to an old pending id', t => {
+  const f = fixture(t), owner = f.client('owner'); f.admit();
+  const line = sendTalk(f.ctx, owner, 'project:Project:ceo', 'Keep this across reconnect');
+  f.ws.close();
+  const replacement = socket();
+  f.nodes.attach(replacement as any, f.mac.setup('owner', 'hq').token);
+  replacement.frame({ t: 'hello', host: 'replacement', providers: [] });
+  replacement.frame({ t: 'lead.reply', id: line.id, text: 'unadmitted' });
+  assert.equal(f.mac.talk.view('owner', 'project:Project:ceo', 'owner')?.length, 1);
+  replacement.frame({ t: 'hq.hello', computerId: 'mac', computerName: 'Mac' });
+  replacement.frame({ t: 'lead.reply', id: line.id, text: 'recovered' });
+  assert.equal(f.mac.talk.view('owner', 'project:Project:ceo', 'owner')?.at(-1)?.text, 'recovered');
 });

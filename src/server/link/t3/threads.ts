@@ -3,10 +3,10 @@ import { T3Error } from './token.js';
 export interface Thread {
   threadId: string; projectId: string; title: string; status: string; settled: boolean;
   pendingRequestCount?: number; parentThreadId?: string | null; relationshipToParent?: 'fork' | 'subagent' | null;
-  itemCount: number; updatedAt: string; worktreePath?: string | null;
+  latestRunId?: string | null; itemCount: number; updatedAt: string; worktreePath?: string | null;
 }
-export interface Item { position: number; type: string; text: string | null; runId: string | null; messageId: string | null; status: string }
-export interface Read { thread: Thread; items: Item[]; hasMore: boolean; nextPosition: number | null }
+export interface Item { position: number; createdBy?: 'agent' | 'user' | 'system' | null; type: string; text: string | null; runId: string | null; messageId: string | null; status: string }
+export interface Read { recentRuns?: { runId: string; status: string }[]; thread: Thread; items: Item[]; hasMore: boolean; nextPosition: number | null }
 export async function listThreads(client: T3Client): Promise<Thread[]> {
   const threads: Thread[] = []; let cursor: number | undefined;
   for (let page = 0; page < 100; page++) {
@@ -21,15 +21,15 @@ export async function listThreads(client: T3Client): Promise<Thread[]> {
 }
 export const readThread = (client: T3Client, threadId: string, afterPosition = -1) => client.call<Read>('t3_thread_read', { threadId, view: 'messages', afterPosition, limit: 100, maxCharsPerItem: 4000 });
 export async function readMessages(client: T3Client, threadId: string, position: number) {
-  const items: Item[] = []; let thread: Thread | undefined;
+  const items: Item[] = []; let thread: Thread | undefined; const recentRuns: NonNullable<Read['recentRuns']> = [];
   for (let page = 0; page < 100; page++) {
-    const result = await readThread(client, threadId, position); thread = result.thread;
+    const result = await readThread(client, threadId, position); thread = result.thread; recentRuns.push(...result.recentRuns ?? []);
     if (!Array.isArray(result.items)) throw new T3Error('T3 returned invalid messages');
     for (const item of result.items) {
       if (!Number.isSafeInteger(item.position) || item.position <= position) throw new T3Error('T3 message position did not advance');
       position = item.position; items.push(item);
     }
-    if (!result.hasMore) return { items, position, thread };
+    if (!result.hasMore) return { items, position, thread, recentRuns };
     if (!result.items.length) break;
   }
   throw new T3Error('T3 messages exceeded their observation budget');

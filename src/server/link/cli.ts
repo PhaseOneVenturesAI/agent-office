@@ -51,7 +51,7 @@ export async function linkCommand(args: string[], home = os.homedir(), log = con
       if (!token) { log('Mac pairing expired; run link again'); return 1; }
     }
     connector = new MacConnector(config, token!, undefined, frame => { talks?.talk.receive(frame); void projects?.receive(frame); });
-    talks = await startLeadTalk(config, frame => { connector!.sendLead(frame); if (frame.t === 'lead.reply') void connector!.snapshot(); });
+    talks = await startLeadTalk(config, frame => { const sent = connector!.sendLead(frame); if (frame.t === 'lead.reply') void connector!.snapshot(); return sent; });
     projects = new LinkProjects(config, frame => { connector!.sendLead(frame); void connector!.snapshot(); });
     t3Live = new T3Live(config, frame => connector!.sendActivity(frame));
     live = linkLiveActivity(config, t3Live.activity);

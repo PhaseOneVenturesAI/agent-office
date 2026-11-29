@@ -36,7 +36,7 @@ test('positions survive link restart, read only newer messages, atomic private m
   const fake = await fakeT3(t, f.home, { tool: (_name, args) => ({ thread: thread(), items: args.afterPosition === 12 ? [{ position: 13, type: 'assistant_message', text: 'new', runId: 'run-1' }] : [], hasMore: false, nextPosition: 13 }) });
   const result = await readMessages(fake.client, 'lead-1', restored.get('lead-1'));
   assert.deepEqual(result.items.map(i => i.text), ['new']); restored.set('lead-1', result.position);
-  assert.deepEqual(JSON.parse(readFileSync(restored.file, 'utf8')), { 'lead-1': 13 });
+  assert.deepEqual(JSON.parse(readFileSync(restored.file, 'utf8')), { version: 1, positions: { 'lead-1': 13 }, cursors: {}, pending: [], replies: {} });
   assert.equal(statSync(restored.file).mode & 0o777, 0o600);
   assert.throws(() => restored.set('lead-1', 11), /backwards/);
 });
