@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { tsImport } from 'tsx/esm/api';
 const { T3Client } = await tsImport('../../src/server/link/t3/client.ts', import.meta.url);
 const { T3Talk } = await tsImport('../../src/server/link/t3/talk.ts', import.meta.url);
-if (process.argv.length !== 4 || !/^[\w.-]{1,256}$/.test(process.argv[3])) throw Error('Usage: node tests/contract/t3-contract.mjs <token-file> <throwaway-thread-id>');
+if (process.argv.length !== 4 || !/^[\w.:%-]{1,256}$/.test(process.argv[3])) throw Error('Usage: node tests/contract/t3-contract.mjs <token-file> <throwaway-thread-id>');
 const fd = openSync(process.argv[2], constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 let token;
 try {

@@ -60,3 +60,8 @@ test('B9 greeting reads the first run assistant answer without sending a new tur
   } });
   assert.equal(await t3Greeting(f.home, 'thread', new AbortController().signal, fake.client), 'Welcome');
 });
+test('T3 ids accept the real thread and run shapes (colon and percent) but nothing path- or space-like', async () => {
+  const { t3Id } = await import('../src/server/link/t3/registry.js');
+  for (const id of ['mcp:83662cb6-cd09-42b9-bbea-496400e4e58e', 'run:thread:mcp%3A83662cb6-cd09-42b9-bbea-496400e4e58e:ordinal:1', 'ce062cd8-aedb-4833-b74c-d6f42f62109d']) assert.equal(t3Id(id), id);
+  for (const id of ['a/b', 'a b', '', 'x'.repeat(257), '../x', 'a\nb']) assert.equal(t3Id(id), undefined, JSON.stringify(id));
+});
