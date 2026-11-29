@@ -17,7 +17,7 @@ export function privateJSON(file: string, value: unknown) {
   chmodSync(file + '.tmp', 0o600); renameSync(file + '.tmp', file);
 }
 type Thread = { owner: string; lead: string; lines: HQTalkLine[] };
-type Pending = { owner: string; lead: string; node: string; at: number };
+type Pending = { owner: string; lead: string; node: string; at: number; offlineAt?: number };
 /** Persist before transport; a restart never replays a message into a lead session. */
 export class HQTalk {
   private threads = new Map<string, Thread>();
@@ -27,7 +27,8 @@ export class HQTalk {
   constructor(dir: string, private owns: (owner?: string) => boolean,
     private node: (owner: string) => string | undefined,
     private send: (node: string, frame: LeadSend) => boolean,
-    private changed: () => void, private now = Date.now) {
+    private changed: () => void, private now = Date.now,
+    private admitted: (node: string, owner: string) => boolean = (node, owner) => this.node(owner) === node) {
     this.file = path.join(dir, 'hq-talk.json');
     if (existsSync(this.file)) {
       const rows: Thread[] = JSON.parse(readFileSync(this.file, 'utf8'));
@@ -85,7 +86,8 @@ export class HQTalk {
   }
   accept(node: string, owner: string, raw: unknown) {
     const frame = cleanLeadFrame(raw), pending = frame && this.pending.get(frame.id);
-    if (!frame || !pending || pending.node !== node || pending.owner !== owner || !this.owns(owner)) return false;
+    if (!frame || !pending || !this.admitted(node, owner) || pending.owner !== owner || !this.owns(owner)) return false;
+    pending.node = node; delete pending.offlineAt;
     const thread = this.threads.get(this.key(owner, pending.lead))!, line = thread.lines.find(l => l.id === frame.id && l.role === 'user')!;
     if (frame.t === 'lead.reply') {
       line.state = 'replied'; delete line.error;
@@ -104,10 +106,14 @@ export class HQTalk {
   sweep(online?: (node: string) => boolean) {
     let changed = false;
     for (const [id, p] of this.pending) {
+      const current = this.node(p.owner);
+      if (current && this.admitted(current, p.owner) && (!online || online(current))) { p.node = current; delete p.offlineAt; }
       const offline = online && !online(p.node);
-      if (!offline && this.now() - p.at < PENDING_MS) continue;
+      if (offline) p.offlineAt ??= this.now(); else if (online) delete p.offlineAt;
+      const graceExpired = p.offlineAt !== undefined && this.now() - p.offlineAt >= 2 * 60_000;
+      if (!graceExpired && this.now() - p.at < PENDING_MS) continue;
       const line = this.threads.get(this.key(p.owner, p.lead))?.lines.find(l => l.id === id);
-      if (line) { line.state = 'failed'; line.error = offline ? 'Your Mac link is offline' : 'No reply arrived. Open in the Claude app'; }
+      if (line) { line.state = 'failed'; line.error = graceExpired ? 'Your Mac link is offline' : line.path === 't3' ? 'No reply yet; check the lead in T3' : 'No reply arrived. Open in the Claude app'; }
       this.pending.delete(id); changed = true;
     }
     if (changed) { this.save(); this.changed(); }

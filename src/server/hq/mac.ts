@@ -32,7 +32,7 @@ export class HQMac {
     this.dataDir = dir;
     this.decisions = new PitchDecisions(dir);
     this.work = new HQLiveWork(now);
-    this.talk = new HQTalk(dir, owner => hq.owns(owner), owner => this.talkNode(owner), (node, frame) => nodes.sendSigned(node, () => frame), changed, now);
+    this.talk = new HQTalk(dir, owner => hq.owns(owner), owner => this.talkNode(owner), (node, frame) => nodes.sendSigned(node, () => frame), changed, now, (node, owner) => this.admitted.has(node) && this.records.get(node)?.owner === owner);
     this.pairings = new Pairings(owner => this.hq.owns(owner), (owner, computer, name) => this.link(owner, computer, name), id => this.remove(id), changed, now);
     this.file = path.join(dir, 'hq-macs.json');
     if (existsSync(this.file)) {
