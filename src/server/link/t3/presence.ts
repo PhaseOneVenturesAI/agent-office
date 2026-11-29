@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import type { HQNeeds, LeadStatus } from '../../../shared/protocol/hq.js';
 import { HELPER_CAP, workLabel, type WorkHelper } from '../../../shared/protocol/live-work.js';
 import { t3Client, type T3Client } from './client.js';
-import { listThreads, readThread, type Thread } from './threads.js';
+import { listThreads, readThread, terminalStatus, type Thread } from './threads.js';
 
 export function threadStatus(thread?: Thread): LeadStatus {
   const status = !thread ? 'unknown' : thread.pendingRequestCount ? 'busy'
     : ['running', 'working', 'preparing', 'queued', 'paused'].includes(thread.status) ? 'busy'
-      : thread.status === 'idle' && thread.settled ? 'idle' : thread.settled ? 'idle' : 'unknown';
+      : thread.status === 'idle' || thread.settled || terminalStatus(thread.status) ? 'idle' : 'unknown';
   const updatedAt = thread && Date.parse(thread.updatedAt);
   return { status, updatedAt: updatedAt && Number.isFinite(updatedAt) ? updatedAt : Date.now() };
 }

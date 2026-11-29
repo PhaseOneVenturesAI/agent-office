@@ -32,13 +32,15 @@ try {
   const until = Date.now() + 180000;
   let cursor = null, settled = false;
   while (Date.now() < until) {
-    const events = await client.rpc('events/poll', { name: 'thread.run_settled', cursor }); cursor = events.cursor;
-    settled ||= events.events.some(e => e.data?.threadId === threadId && e.data?.runId === pending.runId);
+    // T3 0.1.13 has no events/* methods; then the thread itself says whether the run settled.
+    try { const events = await client.rpc('events/poll', { name: 'thread.run_settled', cursor }); cursor = events.cursor;
+      settled ||= events.events.some(e => e.data?.threadId === threadId && e.data?.runId === pending.runId); }
+    catch { const read = await client.call('t3_thread_read', { threadId, view: 'messages', limit: 1 }); settled ||= read.thread.latestRunId === pending.runId && (read.thread.settled || ['completed', 'failed', 'cancelled', 'interrupted'].includes(read.thread.status) && !read.thread.activeRunId); }
     await talk.poll();
     if (settled && frames.some(f => f.t === 'lead.reply')) break;
     await new Promise(r => setTimeout(r, 3000));
   }
-  assert.ok(settled, 'Expected run_settled event');
+  assert.ok(settled, 'Expected the run to settle');
   assert.match(frames.find(f => f.t === 'lead.reply')?.text ?? '', /pong/, 'Mirrored assistant reply must contain pong');
   console.log('PASS');
 } finally { await talk?.close(); rmSync(home, { recursive: true, force: true }); }

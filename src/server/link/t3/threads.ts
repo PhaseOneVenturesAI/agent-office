@@ -1,7 +1,7 @@
 import type { T3Client } from './client.js';
 import { T3Error } from './token.js';
 export interface Thread {
-  threadId: string; projectId: string; title: string; status: string; settled: boolean;
+  threadId: string; projectId: string; title: string; status: string; settled: boolean; activeRunId?: string | null;
   pendingRequestCount?: number; parentThreadId?: string | null; relationshipToParent?: 'fork' | 'subagent' | null;
   latestRunId?: string | null; itemCount: number; updatedAt: string; worktreePath?: string | null;
 }
@@ -34,3 +34,5 @@ export async function readMessages(client: T3Client, threadId: string, position:
   }
   throw new T3Error('T3 messages exceeded their observation budget');
 }
+/** A finished run. T3 0.1.13 can report a completed run with `settled: false`, so status decides. */
+export const terminalStatus = (status: unknown) => typeof status === 'string' && ['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'].includes(status);

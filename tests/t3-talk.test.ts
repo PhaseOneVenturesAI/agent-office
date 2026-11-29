@@ -8,7 +8,7 @@ import { T3Talk } from '../src/server/link/t3/talk.js';
 import { Positions } from '../src/server/link/t3/positions.js';
 import { LeadTalk } from '../src/server/link/talk.js';
 
-async function setup(t: any, sse = false) {
+async function setup(t: any, sse = false, noEvents = false) {
   const f = fixture(t), clock = new Clock(), sent: any[] = [], runs = new Map<string, string>(), items: any[] = [];
   let settled = false, needs = false, truncated = false, cursor = 0, online = true;
   const events: Record<string, any[]> = { 'thread.run_settled': [], 'thread.needs_input': [] }, notifications: any[] = [];
@@ -20,6 +20,7 @@ async function setup(t: any, sse = false) {
       items: items.filter(i => i.position > args.afterPosition), hasMore: false, nextPosition: null };
     throw Error(name);
   }, rpc: (method, args) => {
+    if (noEvents) throw Error('Method not found: events/poll');
     assert.equal(method, 'events/poll');
     return { events: events[args.name].splice(0), cursor: `cursor-${++cursor}`, truncated, hasMore: false };
   } });
@@ -131,4 +132,17 @@ test('slow list fallback reconciles without events after sixty seconds', async t
   f.add('pong'); f.settled(); f.clock.time = 59999; await f.talk.poll();
   assert.equal(f.sent.some(x => x.t === 'lead.reply'), false);
   f.clock.time = 60000; await f.talk.poll(); assert.equal(f.sent.at(-1).text, 'pong');
+});
+
+test('T3 0.1.13 has no events/*: pending threads are read directly each cycle, no re-sends, and events are retried later', async t => {
+  const f = await setup(t, false, true), turn = frame();
+  await f.talk.receive(turn, 'lead-1');
+  const sends = () => f.fake.calls.filter(c => c.body.params?.name === 't3_thread_send').length;
+  await f.talk.poll(); const afterStart = sends(); // the one start-up replay reuses the same clientRequestId
+  await f.talk.poll(); await f.talk.poll(); f.clock.advance?.(0);
+  assert.equal(sends(), afterStart, 'an unsupported events method is not treated as a lost connection');
+  assert.ok(f.fake.calls.every(c => c.body.params?.name !== 't3_thread_send' || c.body.params.arguments.clientRequestId === turn.id));
+  f.add('pong'); f.settled(); await f.talk.poll();
+  assert.equal(f.sent.filter(x => x.t === 'lead.reply').at(-1)?.text, 'pong');
+  assert.equal(sends(), afterStart);
 });

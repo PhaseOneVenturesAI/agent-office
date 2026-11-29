@@ -71,3 +71,11 @@ test('live T3 helpers reach the office, combine with hook tool lines, and clear 
   f.registry({ One: { path: f.project } }); await live.poll();
   assert.deepEqual(frames.at(-1).helpers, []);
 });
+
+test('T3 0.1.13 reports a finished run as completed with settled false: that is idle, not unknown', async () => {
+  const { threadStatus } = await import('../src/server/link/t3/presence.js');
+  const base = { threadId: 'l', projectId: 'p', title: 'Lead', itemCount: 1, updatedAt: new Date().toISOString(), pendingRequestCount: 0 };
+  assert.equal(threadStatus({ ...base, status: 'completed', settled: false } as any).status, 'idle');
+  assert.equal(threadStatus({ ...base, status: 'running', settled: false } as any).status, 'busy');
+  assert.equal(threadStatus({ ...base, status: 'mystery', settled: false } as any).status, 'unknown');
+});

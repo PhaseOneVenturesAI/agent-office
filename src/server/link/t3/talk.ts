@@ -1,3 +1,4 @@
+import { terminalStatus } from './threads.js';
 import type { LeadReply, LeadSend, LeadStateFrame } from '../../../shared/protocol/lead-talk.js';
 import type { TalkClock } from '../talk.js';
 import { t3Client, type T3Client } from './client.js';
@@ -8,7 +9,7 @@ import { T3Error } from './token.js';
 import { readGrant } from './oauth.js';
 
 const EXPIRE_MS = 31 * 60_000;
-const terminal = (status: string) => ['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'].includes(status);
+const terminal = terminalStatus;
 export const t3Message = (frame: Pick<LeadSend, 'from' | 'text'>) =>
   `[From ${frame.from} in the office]\n(Answer here; your reply goes back to the office automatically. Don't use SendMessage for it.)\n\n${frame.text}`;
 interface Occurrence { name?: string; data?: { threadId?: string; runId?: string }; params?: { data?: { threadId?: string; runId?: string } } }
@@ -74,7 +75,7 @@ export class T3Talk {
     const read = await readMessages(this.client, p.threadId, this.journal.get(p.threadId));
     if (read.thread.pendingRequestCount) this.needs(p);
     const settled = p.runId !== null && (settledRun === p.runId || read.recentRuns.some(r => r.runId === p.runId && terminal(r.status)) ||
-      read.thread.latestRunId === p.runId && read.thread.settled);
+      read.thread.latestRunId === p.runId && (read.thread.settled || terminal(read.thread.status) && !read.thread.activeRunId));
     if (settled) {
       // Timeline entries can change in place while streaming. Re-read this office turn's
       // baseline only once settled, so restart/needs-input reads cannot lose partial text.
@@ -107,6 +108,7 @@ export class T3Talk {
     }
     throw new T3Error('T3 event poll exceeded its observation budget');
   }
+  private eventsRetryAt = 0;
   poll() {
     this.cancel?.();
     return this.enqueue(async () => {
@@ -122,7 +124,13 @@ export class T3Talk {
           for (const p of [...this.journal.pending.values()]) await this.reconcile(p);
           this.lastList = this.clock.now();
         }
-        for (const name of EVENT_NAMES) await this.events(name);
+        // T3 0.1.13 has no events/* methods at its negotiated MCP version; then read each pending thread directly
+        // on every cycle (3 s while a message is pending) and retry events every 10 minutes.
+        if (this.clock.now() >= this.eventsRetryAt) {
+          try { for (const name of EVENT_NAMES) await this.events(name); this.eventsRetryAt = 0; }
+          catch { this.eventsRetryAt = this.clock.now() + 600_000; }
+        }
+        if (this.eventsRetryAt) for (const p of [...this.journal.pending.values()]) await this.reconcile(p);
         for (const notification of this.client.drainNotifications()) {
           if (notification.method === 'notifications/events/active' && notification.params?.truncated) {
             for (const p of [...this.journal.pending.values()]) await this.reconcile(p);

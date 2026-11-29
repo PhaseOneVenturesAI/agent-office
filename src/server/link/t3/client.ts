@@ -1,12 +1,17 @@
 import { T3Error } from './token.js';
 import { PAIR_AGAIN, readGrant } from './oauth.js';
 
+/** T3 answered with a JSON-RPC error: the connection itself is fine. */
+export class T3RpcError extends T3Error {}
 export const T3_ENDPOINT = 'http://127.0.0.1:3773/mcp';
+/** T3 0.1.13 rejects 2025-03-26 with -32022; it supports 2025-06-18 and 2026-07-28. */
+export const MCP_VERSION = '2025-06-18';
 const MAX_BYTES = 4 * 1024 * 1024;
 interface Rpc { id?: number; result?: any; error?: unknown; method?: string; params?: any }
 /** Minimal Streamable HTTP client. No redirects, discovery URLs, CLI, or subscription stream. */
 export class T3Client {
   private session?: string;
+  private version = MCP_VERSION;
   private sequence = 0;
   private initializing?: Promise<void>;
   private generation = 0;
@@ -25,7 +30,7 @@ export class T3Client {
       const response = await fetch(this.endpoint, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-          'MCP-Protocol-Version': '2025-03-26', ...(this.session ? { 'Mcp-Session-Id': this.session } : {}) },
+          'MCP-Protocol-Version': this.version, ...(this.session ? { 'Mcp-Session-Id': this.session } : {}) },
         body: JSON.stringify({ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, ...(params === undefined ? {} : { params }) }),
       });
       if (response.status === 401) { await response.body?.cancel(); throw new T3Error(PAIR_AGAIN); }
@@ -37,7 +42,7 @@ export class T3Client {
       if (!reader) throw Error();
       let buffer = '', bytes = 0;
       const decoder = new TextDecoder(), sse = response.headers.get('content-type')?.includes('text/event-stream');
-      const result = (rpc: Rpc) => { if (rpc.error || !('result' in rpc)) throw new T3Error('T3 refused the request'); return rpc.result; };
+      const result = (rpc: Rpc) => { if (rpc.error || !('result' in rpc)) throw new T3RpcError('T3 refused the request'); return rpc.result; };
       try {
         while (true) {
           const chunk = await reader.read();
@@ -66,14 +71,18 @@ export class T3Client {
         throw Error();
       } finally { await reader.cancel().catch(() => {}); }
     } catch (e) {
-      this.reset();
+      // A JSON-RPC error (an unsupported method, say) leaves the session usable; only transport failures reset it.
+      if (!(e instanceof T3RpcError)) this.reset();
       // The server and fetch errors may echo credentials or raw messages. Never expose them.
       throw e instanceof T3Error ? e : new T3Error('Could not read the T3 response');
     }
   }
   private async ready() {
     if (!this.initializing) this.initializing = (async () => {
-      await this.post('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'agent-office-link', version: '1' } });
+      this.version = MCP_VERSION;
+      const init = await this.post('initialize', { protocolVersion: MCP_VERSION, capabilities: {}, clientInfo: { name: 'agent-office-link', version: '1' } });
+      // Later requests carry the version T3 negotiated (T3 0.1.13 supports 2025-06-18 and newer).
+      if (typeof init?.protocolVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) this.version = init.protocolVersion;
       await this.post('notifications/initialized', undefined, true);
     })();
     try { await this.initializing; } catch (e) { this.reset(); throw e; }

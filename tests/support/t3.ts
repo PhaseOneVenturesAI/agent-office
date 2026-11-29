@@ -18,10 +18,15 @@ export async function fakeT3(t: TestContext, home: string, options: { sse?: bool
     if (body.method === 'initialize') { initialized = true; }
     else if (!initialized || req.headers['mcp-session-id'] !== session) { res.writeHead(404); res.end(); return; }
     if (body.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+    // Like T3 0.1.13: the old protocol version is refused after initialize.
+    if (body.method !== 'initialize' && req.headers['mcp-protocol-version'] !== '2025-06-18') { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32022, message: 'Unsupported protocol version' } })); return; }
     let result: any;
-    if (body.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: {}, serverInfo: { name: 'fake', version: '1' } };
-    else if (body.method !== 'tools/call') result = await options.rpc?.(body.method, body.params) ?? { events: [], cursor: null, truncated: false };
-    else result = { content: [{ type: 'text', text: JSON.stringify(await options.tool?.(body.params.name, body.params.arguments) ?? {}) }] };
+    if (body.method !== 'initialize' && body.method !== 'tools/call') {
+      try { result = await options.rpc?.(body.method, body.params) ?? { events: [], cursor: null, truncated: false }; }
+      catch (e) { res.writeHead(200, { 'Content-Type': 'application/json', 'Mcp-Session-Id': session }); res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32601, message: String((e as Error).message) } })); return; }
+    }
+    if (body.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'fake', version: '1' } };
+    else if (body.method === 'tools/call') result = { content: [{ type: 'text', text: JSON.stringify(await options.tool?.(body.params.name, body.params.arguments) ?? {}) }] };
     const json = JSON.stringify({ jsonrpc: '2.0', id: body.id, result });
     res.writeHead(200, { 'Content-Type': options.sse ? 'text/event-stream' : 'application/json', 'Mcp-Session-Id': session });
     if (options.sse) {
