@@ -127,11 +127,10 @@ test('restart replay updates a changed run id; crash before send response reuses
   assert.equal(new Positions(f.home).pending.get(turn.id)?.runId, 'run-recovered'); assert.equal(f.runs.size, 1);
 });
 
-test('slow list fallback reconciles without events after sixty seconds', async t => {
+test('a settled reply is mirrored on the next cycle even when no event arrives (direct-read backstop)', async t => {
   const f = await setup(t), turn = frame(); await f.talk.receive(turn, 'lead-1'); await f.talk.poll();
-  f.add('pong'); f.settled(); f.clock.time = 59999; await f.talk.poll();
-  assert.equal(f.sent.some(x => x.t === 'lead.reply'), false);
-  f.clock.time = 60000; await f.talk.poll(); assert.equal(f.sent.at(-1).text, 'pong');
+  f.add('pong'); f.settled(); f.clock.time = 3000; await f.talk.poll();
+  assert.equal(f.sent.filter(x => x.t === 'lead.reply').at(-1)?.text, 'pong');
 });
 
 test('T3 0.1.13 has no events/*: pending threads are read directly each cycle, no re-sends, and events are retried later', async t => {

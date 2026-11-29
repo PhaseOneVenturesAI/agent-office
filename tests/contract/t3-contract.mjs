@@ -30,17 +30,18 @@ try {
   const duplicate = await client.call('t3_thread_send', { threadId, message: pending.message, mode: 'auto', clientRequestId: id });
   assert.equal(duplicate.runId, pending.runId, 'Same clientRequestId must produce one run');
   const until = Date.now() + 180000;
-  let cursor = null, settled = false;
+  let cursor = null, settled = false, eventsOk = false, sawEvent = false;
   while (Date.now() < until) {
     // T3 0.1.13 has no events/* methods; then the thread itself says whether the run settled.
-    try { const events = await client.rpc('events/poll', { name: 'thread.run_settled', cursor }); cursor = events.cursor;
-      settled ||= events.events.some(e => e.data?.threadId === threadId && e.data?.runId === pending.runId); }
-    catch { const read = await client.call('t3_thread_read', { threadId, view: 'messages', limit: 1 }); settled ||= read.thread.latestRunId === pending.runId && (read.thread.settled || ['completed', 'failed', 'cancelled', 'interrupted'].includes(read.thread.status) && !read.thread.activeRunId); }
+    try { const events = await client.rpc('events/poll', { name: 'thread.run_settled', cursor }); cursor = events.cursor; eventsOk = true;
+      if (events.events.some(e => (e.data ?? e.params?.data)?.threadId === threadId)) { sawEvent = true; console.log('event shape:', JSON.stringify(events.events[0]).slice(0, 400)); } }
+    catch { eventsOk = false; }
+    { const read = await client.call('t3_thread_read', { threadId, view: 'messages', limit: 1 }); settled ||= read.thread.latestRunId === pending.runId && (read.thread.settled || ['completed', 'failed', 'cancelled', 'interrupted'].includes(read.thread.status) && !read.thread.activeRunId); }
     await talk.poll();
     if (settled && frames.some(f => f.t === 'lead.reply')) break;
     await new Promise(r => setTimeout(r, 3000));
   }
   assert.ok(settled, 'Expected the run to settle');
   assert.match(frames.find(f => f.t === 'lead.reply')?.text ?? '', /pong/, 'Mirrored assistant reply must contain pong');
-  console.log('PASS');
+  console.log(`PASS (events/poll ${eventsOk ? 'works' : 'unavailable'}${sawEvent ? ', run_settled event seen for this thread' : ''})`);
 } finally { await talk?.close(); rmSync(home, { recursive: true, force: true }); }

@@ -19,7 +19,9 @@ export async function fakeT3(t: TestContext, home: string, options: { sse?: bool
     else if (!initialized || req.headers['mcp-session-id'] !== session) { res.writeHead(404); res.end(); return; }
     if (body.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
     // Like T3 0.1.13: the old protocol version is refused after initialize.
-    if (body.method !== 'initialize' && req.headers['mcp-protocol-version'] !== '2025-06-18') { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32022, message: 'Unsupported protocol version' } })); return; }
+    const wanted = String(body.method).startsWith('events/') ? '2026-07-28' : '2025-06-18';
+    if (String(body.method).startsWith('events/') && (req.headers['mcp-name'] !== body.params?.name || req.headers['mcp-method'] !== body.method || !body.params?._meta?.['io.modelcontextprotocol/clientCapabilities'])) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Required request metadata is missing' } })); return; }
+    if (body.method !== 'initialize' && req.headers['mcp-protocol-version'] !== wanted) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32022, message: 'Unsupported protocol version' } })); return; }
     let result: any;
     if (body.method !== 'initialize' && body.method !== 'tools/call') {
       try { result = await options.rpc?.(body.method, body.params) ?? { events: [], cursor: null, truncated: false }; }

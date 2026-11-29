@@ -6,6 +6,12 @@ export class T3RpcError extends T3Error {}
 export const T3_ENDPOINT = 'http://127.0.0.1:3773/mcp';
 /** T3 0.1.13 rejects 2025-03-26 with -32022; it supports 2025-06-18 and 2026-07-28. */
 export const MCP_VERSION = '2025-06-18';
+export const EVENTS_VERSION = '2026-07-28';
+const EVENTS_META = {
+  'io.modelcontextprotocol/protocolVersion': EVENTS_VERSION,
+  'io.modelcontextprotocol/clientCapabilities': { extensions: { 'io.modelcontextprotocol/events': {} } },
+  'io.modelcontextprotocol/clientInfo': { name: 'agent-office-link', version: '1' },
+};
 const MAX_BYTES = 4 * 1024 * 1024;
 interface Rpc { id?: number; result?: any; error?: unknown; method?: string; params?: any }
 /** Minimal Streamable HTTP client. No redirects, discovery URLs, CLI, or subscription stream. */
@@ -24,13 +30,13 @@ export class T3Client {
   }
   get epoch() { return this.generation; }
   reset() { this.session = undefined; this.initializing = undefined; this.generation++; }
-  private async post(method: string, params?: unknown, notification = false): Promise<any> {
+  private async post(method: string, params?: unknown, notification = false, extraHeaders: Record<string, string> = {}): Promise<any> {
     const token = readGrant(this.home).accessToken, id = notification ? undefined : ++this.sequence;
     try {
       const response = await fetch(this.endpoint, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-          'MCP-Protocol-Version': this.version, ...(this.session ? { 'Mcp-Session-Id': this.session } : {}) },
+          'MCP-Protocol-Version': this.version, 'Mcp-Method': method, ...(this.session ? { 'Mcp-Session-Id': this.session } : {}), ...extraHeaders },
         body: JSON.stringify({ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, ...(params === undefined ? {} : { params }) }),
       });
       if (response.status === 401) { await response.body?.cancel(); throw new T3Error(PAIR_AGAIN); }
@@ -88,7 +94,13 @@ export class T3Client {
     try { await this.initializing; } catch (e) { this.reset(); throw e; }
   }
   async rpc<T>(method: string, params: Record<string, unknown>): Promise<T> {
-    await this.ready(); return this.post(method, params);
+    await this.ready();
+    if (!method.startsWith('events/')) return this.post(method, params);
+    // T3's events extension (MilestoneEvents) speaks protocol 2026-07-28 per request: the method and event name
+    // ride in headers, and client capabilities ride in params._meta. Session tools stay on the negotiated version.
+    const name = typeof params.name === 'string' ? params.name : '';
+    return this.post(method, { ...params, _meta: EVENTS_META }, false,
+      { 'MCP-Protocol-Version': EVENTS_VERSION, ...(name ? { 'Mcp-Name': name } : {}) });
   }
   async call<T>(name: string, args: Record<string, unknown>): Promise<T> {
     await this.ready();

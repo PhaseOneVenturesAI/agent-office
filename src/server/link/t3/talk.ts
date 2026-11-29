@@ -130,7 +130,9 @@ export class T3Talk {
           try { for (const name of EVENT_NAMES) await this.events(name); this.eventsRetryAt = 0; }
           catch { this.eventsRetryAt = this.clock.now() + 600_000; }
         }
-        if (this.eventsRetryAt) for (const p of [...this.journal.pending.values()]) await this.reconcile(p);
+        // Backstop: events prompt replies early, but a pending thread is also read directly each cycle, so an
+        // unfamiliar event payload can't delay a reply (only threads with an office message waiting are read).
+        for (const p of [...this.journal.pending.values()]) await this.reconcile(p);
         for (const notification of this.client.drainNotifications()) {
           if (notification.method === 'notifications/events/active' && notification.params?.truncated) {
             for (const p of [...this.journal.pending.values()]) await this.reconcile(p);
