@@ -1,3 +1,4 @@
+import { requireT3Send } from './t3/availability.js';
 import { saveReview } from './reviews.js';
 import { cleanLeadFrame, cleanLeadSend, type LeadReply, type LeadSend, type LeadStateFrame } from '../../shared/protocol/lead-talk.js';
 import { LeadError } from '../cubbies/local/lead.js';
@@ -45,6 +46,7 @@ export class LeadTalk {
     let target: LocalTarget;
     try {
       target = (this.options.resolve ?? (f => resolveTarget(this.config, f.target)))(frame);
+      if (target.transport === 't3') requireT3Send(this.config.home);
       const live = this.live(target);
       // A bridge-only and a native-id target for the same process share one queue.
       if (live?.sessionId) target = { ...target, key: live.sessionId };
@@ -78,6 +80,7 @@ export class LeadTalk {
       while (!turn.done) {
         // Resolve again after queueing: hidden/archived projects and changed leads cannot receive stale work.
         const current = (this.options.resolve ?? (f => resolveTarget(this.config, f.target)))(turn.frame);
+        if (current.transport === 't3') requireT3Send(this.config.home);
         if (current.sessionId !== turn.target.sessionId || current.appSession !== turn.target.appSession || current.project !== turn.target.project) throw new LeadError('The registered lead changed; send the message again');
         record = this.live(current);
         if (!record || record.status === 'idle') break;

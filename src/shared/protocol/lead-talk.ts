@@ -14,7 +14,7 @@ export interface LeadSend { t: 'lead.send'; id: string; target: TalkTarget; text
 
 export type LeadState = 'queued' | 'delivered' | 'working' | 'replied' | 'failed';
 /** Link → office. `path` says how it was delivered; `error` is a short owner-facing sentence. */
-export interface LeadStateFrame { t: 'lead.state'; id: string; state: Exclude<LeadState, 'replied'>; path?: 'inbox' | 'headless'; error?: string }
+export interface LeadStateFrame { t: 'lead.state'; id: string; state: Exclude<LeadState, 'replied'>; path?: 'inbox' | 'headless' | 't3'; error?: string }
 export interface LeadReply { t: 'lead.reply'; id: string; text: string }
 
 export const TALK_ID = /^[a-f0-9-]{36}$/;
@@ -42,7 +42,7 @@ export function cleanLeadFrame(raw: any): LeadStateFrame | LeadReply | undefined
   if (raw.t === 'lead.reply') { const text = clip(raw.text, TALK_TEXT_CAP); return text ? { t: 'lead.reply', id: raw.id, text } : undefined; }
   if (raw.t !== 'lead.state' || !['queued', 'delivered', 'working', 'failed'].includes(raw.state)) return undefined;
   const error = clip(raw.error, 200);
-  return { t: 'lead.state', id: raw.id, state: raw.state, ...(raw.path === 'inbox' || raw.path === 'headless' ? { path: raw.path } : {}), ...(error ? { error } : {}) };
+  return { t: 'lead.state', id: raw.id, state: raw.state, ...(raw.path === 'inbox' || raw.path === 'headless' || raw.path === 't3' ? { path: raw.path } : {}), ...(error ? { error } : {}) };
 }
 
 /** The text a lead receives. Always says who it is from; never claims to be Jonathan's approval. */

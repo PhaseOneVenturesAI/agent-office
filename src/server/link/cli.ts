@@ -1,3 +1,4 @@
+import { T3Live } from './t3/live.js';
 import { linkLiveActivity } from './live.js';
 import os from 'node:os';
 import { LinkProjects } from './projects.js';
@@ -27,6 +28,7 @@ export async function linkCommand(args: string[], home = os.homedir(), log = con
   const stop = new AbortController(), interrupt = () => stop.abort();
   let projects: LinkProjects | undefined;
   let talks: Awaited<ReturnType<typeof startLeadTalk>> | undefined;
+  let t3Live: T3Live | undefined;
   let live: ReturnType<typeof linkLiveActivity> | undefined;
   let connector: MacConnector | undefined, refresh: (() => void) | undefined;
   try {
@@ -51,7 +53,9 @@ export async function linkCommand(args: string[], home = os.homedir(), log = con
     connector = new MacConnector(config, token!, undefined, frame => { talks?.talk.receive(frame); void projects?.receive(frame); });
     talks = await startLeadTalk(config, frame => { connector!.sendLead(frame); if (frame.t === 'lead.reply') void connector!.snapshot(); });
     projects = new LinkProjects(config, frame => { connector!.sendLead(frame); void connector!.snapshot(); });
-    live = linkLiveActivity(config, frame => connector!.sendActivity(frame));
+    t3Live = new T3Live(config, frame => connector!.sendActivity(frame));
+    live = linkLiveActivity(config, t3Live.activity);
+    t3Live.start();
     talks.activity.on('activity', live.activity);
     refresh = startNeedsRefresh(home, log);
     const code = await reconnect(origin, stop.signal, log, async () => connection(origin, token!, name, await cachedAccess(origin, home), connector!, stop.signal));
@@ -61,7 +65,7 @@ export async function linkCommand(args: string[], home = os.homedir(), log = con
     if (stop.signal.aborted) return 0;
     log(e instanceof AccessRequired ? signInNeeded(origin) : (e as Error).message); return 1;
   } finally {
-    live?.close(); projects?.close(); refresh?.(); await talks?.close(); await connector?.close();
+    await t3Live?.close(); live?.close(); projects?.close(); refresh?.(); await talks?.close(); await connector?.close();
     for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.removeListener(s, interrupt);
   }
 }

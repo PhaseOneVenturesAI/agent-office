@@ -1,3 +1,4 @@
+import { guardT3Creation } from './t3/availability.js';
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -45,6 +46,7 @@ export class LinkProjects {
   }
   private async perform(f: ProjectCommand): Promise<LinkProject & { greeting?: string }> {
     const registry = projectRegistry(this.config), entries = Object.entries(registry.projects) as [string, any][];
+    if (f.t === 'project.new' || f.t === 'project.add') guardT3Creation(this.config);
     if (f.t === 'project.new') {
       const dir = this.folder(projectFolder(f.name)!);
       if (entries.some(([name]) => name.toLowerCase() === f.name.toLowerCase())) throw Error('A project with that name is already registered');
@@ -94,6 +96,7 @@ export class LinkProjects {
     const existing = entries.find(([, p]) => canonical(p?.path) === canonical(dir));
     if (existing?.[1].office === 'hidden' || ['archived', 'remote-only'].includes(existing?.[1].localState)) throw Error('This project is hidden or archived in the harness registry');
     const registered = existing?.[1];
+    if (registered?.transport === 't3') throw Error('This project already uses T3; its lead must be managed in T3');
     // A pending harness registration must never start a second office-created lead.
     const own = Object.values(optionalRegistry(linkRegistryFile(this.config.home)).projects).find((p: any) => canonical(p?.path) === canonical(dir)) as LinkProject | undefined;
     const session = registered?.leadSessionId ?? registered?.leadThreadId ?? (!registered?.leadAppSession ? own?.leadSessionId : undefined);

@@ -121,6 +121,37 @@ Inbox replies arrive through the harness Stop hook. The link publishes a private
 
 The manual inbox contract is `node --import tsx tests/contract/inbox-contract.mjs <trusted-project-dir>`. It starts and cleans up a throwaway Haiku background session, uses a copy of the real harness hook from commit `bf5d53b`, and checks inbox delivery followed by a `pong` reply. It is deliberately excluded from `npm test` and must be run locally by the lead.
 
+## Leads on T3
+
+**B1 checkpoint, 2026-11-29: read support and transport isolation only. Not ready for cutover.** This work is on `feat/link-t3-transport-20261129`, owned by the bounded Mac-link builder. The next step is resolving the send and creation contracts with the lead, then completing delivery, mirroring and restart replay. No migration, deployment or real T3 contract run has been performed.
+
+The harness can select `"transport": "t3"` per project, with `t3ProjectId`, a main `t3ThreadId`, and `departmentLeads[i].t3ThreadId`. Cofounder uses its own `transport` and `t3ThreadId`. Other values, or an absent switch, retain the app path. These additional identifiers are allow-listed for local resolution only; they do not enter snapshots or activity frames. The link does not write the harness registry.
+
+Jonathan or the harness issues a bearer token with `t3 auth session issue` and saves it as `~/.agent-office/link/t3-token`, owned by the current user with mode `0600`. The link never issues tokens. It rejects symlinks, unsafe permissions and malformed files, and reads the token afresh for each request. Missing credentials fail with **T3 isn't connected on this Mac**. Tokens are never logged or forwarded to the office. The only production endpoint is the constant `http://127.0.0.1:3773/mcp`; redirects are refused. An alternate IPv4-loopback port is accepted only inside Node's test runner.
+
+The dependency-free client initializes MCP, sends `notifications/initialized`, retains the `Mcp-Session-Id` header, and supports JSON and bounded SSE responses. It cancels the response stream after the matching RPC reply; it does not rely on T3's event buffer or keep a subscription stream. A lost session clears the handshake so the next read reconnects.
+
+Status and helper polling runs every 15 seconds while there is no office delivery path. The list is paginated; registered lead details supply `pendingRequestCount`, which is absent from the supplied list-item contract. Working threads show busy, settled threads show idle, and unreadable T3 data shows unknown, never off. A pending request adds **Needs your answer in T3** to the project's existing needs. The current snapshot supports project needs only; a department's request raises the project's CEO hand, and Cofounder can show busy but has no needs field in this wire format. These limitations need resolving before B1 acceptance.
+
+Child threads with a registered parent and `subagent` or `fork` relationship appear as subagent helpers. Titles use `workLabel` and identities are opaque hashes. T3 hook activity matches the registered project folder or a Git-verified worktree, including subdirectories. It is attributed to the project's main lead because a shared cwd cannot distinguish department leads. Hidden, archived and ambiguous projects are excluded. App targets retain session-based matching.
+
+**T3 leads are never resumed headlessly.** Talk resolution branches before any app-session lookup, and the headless entry point independently refuses T3 targets. Until the contract discrepancy is resolved, T3 send attempts with a valid token fail explicitly with **T3 sending is awaiting contract confirmation; open this lead in T3**. The `newProjectTransport: "t3"` setting likewise fails before Studio/Add folder, clone or native-lead mutations. The current harness does not advertise `new-project`, and the existing pitch-room workflow only selects registered department leads.
+
+The position-store module atomically writes only `{threadId: lastPosition}` to `~/.agent-office/link/t3-positions.json` with mode `0600`; it rejects unsafe files and backward cursors. Fake-server tests verify persistence across a new reader instance and pagination after a saved position. It is not yet wired to a reply mirror. No pending office messages, message bodies or tokens are persisted by this checkpoint.
+
+### Remaining B1 contracts
+
+- The supplied `OrchestratorMcpThreadSendInput` uses **`message`**, while the builder brief specifies **`text`**. Sending is stopped pending that clarification. No send or resume call has been guessed.
+- The supplied schema has `OrchestratorMcpCreateThreadsInput` with `threads[].target.projectId`; it does not supply a `t3_thread_start` contract or a way to provision a T3 project for a new Studio folder. The installed harness's `--help` does not list `new-project`. Creation and the first greeting remain unimplemented.
+- The office currently marks pending messages failed on disconnect/restart. Link-only replay would then send replies to a server that rejects them. Durable replay needs a coordinated change to that existing relay behavior; it is not implemented here.
+- The current pitch-room UI explicitly refuses to create missing department leads. Its creation flow, department/Cofounder needs projection, 3-second pending-turn polling, send idempotency, office-only mirroring, and the manual `tests/contract/t3-contract.mjs` pre-flight script remain outstanding.
+
+The fake-server coverage is in `tests/t3-client.test.ts`, `tests/t3-presence.test.ts`, and `tests/t3-isolation.test.ts`. App transport regression tests remain in `tests/link-talk-*.test.ts`. No claim of end-to-end messaging is made by the presence or cursor tests.
+
+Checkpoint evidence: typecheck, the size guard, all 12 T3 tests, Vite build with `--configLoader runner`, and the server build pass. All six requested browser scripts pass (`hq-talk-ui`, `hq-mac-ui`, `hq-activity-ui`, `studio-ui`, `pitch-room-ui`, `hq-ui`). The full test run has 1,048 passes and two failures in clone restart adoption; those same two failures reproduce from untouched base `1d0e067`. This environment denies `ps`, which clone adoption uses to validate an existing process. Logs and screenshots are under the worktree's ignored `.paradev/` directory. `agent-harness docs-check . --base 1d0e067` accepts the two existing Markdown files; its semantic freshness remains a lead review. Startup worker inventory and the harness health check could not be verified because of permission errors.
+
+Implementation lesson: a successful MCP handshake or persisted cursor does not prove message idempotency or restart recovery. Those require the real send contract, correlation to office-started turns, and a relay that still accepts the pending message ID after reconnect.
+
 ## Seeing the work
 
 The Mac link forwards a cleaned `hq.activity` replacement frame for each visible registered main lead, department lead or Cofounder. Local session-registry matching is the same as talk targets; the event's project name or working directory cannot authorize a session. Unregistered, hidden, archived, remote-only, dead and ambiguous lead sessions are dropped.

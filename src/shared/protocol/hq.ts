@@ -50,7 +50,7 @@ export interface HQLead {
 }
 /** Legacy source-floor metadata for the owner; project-floor managers receive watch-only lead views. */
 export interface HQLeadPresence { hqFloorId: string; lead: HQLead; departments?: HQLead[] }
-export interface HQTalkLine { id: string; role: 'user' | 'assistant'; text: string; from?: string; at: number; state: import('./lead-talk.js').LeadState; path?: 'inbox' | 'headless'; error?: string }
+export interface HQTalkLine { id: string; role: 'user' | 'assistant'; text: string; from?: string; at: number; state: import('./lead-talk.js').LeadState; path?: 'inbox' | 'headless' | 't3'; error?: string }
 export type HQTalkClientMsg = { t: 'hq.talk'; lead: string; text: string } | { t: 'hq.pass'; id: string } | { t: 'hq.leads.get' };
 export interface HQTalkView { ownerName: string; ownerColor: OwnerColor; mine: boolean; manager: boolean; leads: HQLead[] }
 export type HQServerMsg = { t: 'hq.leads'; view?: HQTalkView } | { t: 'hq'; view?: HQView } | { t: 'hq.gong'; project: string; pr: number };
