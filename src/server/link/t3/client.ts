@@ -1,4 +1,5 @@
-import { readT3Token, T3Error } from './token.js';
+import { T3Error } from './token.js';
+import { PAIR_AGAIN, readGrant } from './oauth.js';
 
 export const T3_ENDPOINT = 'http://127.0.0.1:3773/mcp';
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -19,7 +20,7 @@ export class T3Client {
   get epoch() { return this.generation; }
   reset() { this.session = undefined; this.initializing = undefined; this.generation++; }
   private async post(method: string, params?: unknown, notification = false): Promise<any> {
-    const token = readT3Token(this.home), id = notification ? undefined : ++this.sequence;
+    const token = readGrant(this.home).accessToken, id = notification ? undefined : ++this.sequence;
     try {
       const response = await fetch(this.endpoint, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
@@ -27,6 +28,7 @@ export class T3Client {
           'MCP-Protocol-Version': '2025-03-26', ...(this.session ? { 'Mcp-Session-Id': this.session } : {}) },
         body: JSON.stringify({ jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, ...(params === undefined ? {} : { params }) }),
       });
+      if (response.status === 401) { await response.body?.cancel(); throw new T3Error(PAIR_AGAIN); }
       if (!response.ok) { await response.body?.cancel(); throw new T3Error('Could not reach T3 on this Mac'); }
       const session = response.headers.get('mcp-session-id');
       if (session) this.session = session;

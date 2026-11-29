@@ -4,7 +4,8 @@ import { t3Client, type T3Client } from './client.js';
 import { Positions, EVENT_NAMES, type EventName, type Pending } from './positions.js';
 import { t3Id } from './registry.js';
 import { listThreads, readMessages } from './threads.js';
-import { readT3Token, T3Error } from './token.js';
+import { T3Error } from './token.js';
+import { readGrant } from './oauth.js';
 
 const EXPIRE_MS = 31 * 60_000;
 const terminal = (status: string) => ['completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'].includes(status);
@@ -31,7 +32,7 @@ export class T3Talk {
     this.work = job.catch(() => { this.replay = true; }); return job;
   }
   receive(frame: LeadSend, threadId: string) {
-    readT3Token(this.home);
+    readGrant(this.home);
     return this.enqueue(async () => {
       if (this.journal.pending.has(frame.id)) return;
       if (this.journal.pending.size >= 20 || [...this.journal.pending.values()].some(p => p.threadId === threadId)) {

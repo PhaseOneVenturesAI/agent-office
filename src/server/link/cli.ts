@@ -1,3 +1,5 @@
+import { pairT3 } from './t3/oauth.js';
+import { T3Error } from './t3/token.js';
 import { T3Live } from './t3/live.js';
 import { linkLiveActivity } from './live.js';
 import os from 'node:os';
@@ -13,7 +15,11 @@ import { startNeedsRefresh } from './needs-refresh.js';
 import { startLeadTalk } from './talk.js';
 import { checkAccess, serviceHeaders, ServiceTokenError } from './service-token.js';
 export async function linkCommand(args: string[], home = os.homedir(), log = console.log): Promise<number> {
-  if (args.includes('--help') || args.includes('-h')) { log('agent-office link <office-url> [--run | --check-access]\nApprove this Mac once in your signed-in browser. --run uses the saved token. --check-access tests ~/.agent-office/link/cf-service-token.json.'); return 0; }
+  if (args.includes('--t3-pair')) {
+    if (args.length !== 1) { log('Use agent-office link --t3-pair'); return 2; }
+    try { await pairT3(home, { log }); return 0; } catch (e) { log(e instanceof T3Error ? e.message : 'T3 pairing failed'); return 1; }
+  }
+  if (args.includes('--help') || args.includes('-h')) { log('agent-office link <office-url> [--run | --check-access]\nagent-office link --t3-pair\nApprove this Mac once in your signed-in browser. --run uses the saved token. --check-access tests ~/.agent-office/link/cf-service-token.json. --t3-pair connects the link to T3 on this Mac once you approve it in T3.'); return 0; }
   let origin: string;
   try {
     const flags = ['--run', '--check-access'];

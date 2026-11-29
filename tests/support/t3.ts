@@ -2,12 +2,12 @@ import { createServer } from 'node:http';
 import { writeFileSync } from 'node:fs';
 import type { TestContext } from 'node:test';
 import { T3Client } from '../../src/server/link/t3/client.js';
-import { tokenFile } from '../../src/server/link/t3/token.js';
+import { oauthFile } from '../../src/server/link/t3/oauth.js';
 import type { Thread } from '../../src/server/link/t3/threads.js';
 export const secret = 'fixture-bearer-secret-never-log';
 export const thread = (patch: Partial<Thread> = {}): Thread => ({ threadId: 'lead-1', projectId: 'project-1', title: 'Lead', status: 'idle', settled: true, itemCount: 0, updatedAt: new Date().toISOString(), pendingRequestCount: 0, ...patch });
 export async function fakeT3(t: TestContext, home: string, options: { sse?: boolean; tool?: (name: string, args: any) => any; keepOpen?: boolean; rpc?: (method: string, params: any) => any; notifications?: () => any[] } = {}) {
-  writeFileSync(tokenFile(home), secret, { mode: 0o600 });
+  writeFileSync(oauthFile(home), JSON.stringify({ schema: 1, issuer: 'http://127.0.0.1:3773', clientId: 'client', accessToken: secret, scope: 'orchestration:read orchestration:operate', expiresAt: Date.now() + 30 * 86_400_000, pairedAt: Date.now() }), { mode: 0o600 });
   const calls: { body: any; session?: string; authorization?: string }[] = [];
   let session = 'session-1', initialized = false, down = false;
   const server = createServer(async (req, res) => {

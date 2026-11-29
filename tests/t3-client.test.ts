@@ -4,7 +4,7 @@ import { chmodSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { fixture } from './support/link-talk.js';
 import { fakeT3, secret } from './support/t3.js';
 import { T3Client, T3_ENDPOINT } from '../src/server/link/t3/client.js';
-import { readT3Token, tokenFile } from '../src/server/link/t3/token.js';
+import { oauthFile, PAIR_AGAIN, readGrant } from '../src/server/link/t3/oauth.js';
 
 for (const sse of [false, true]) test(`T3 handshake, session header, tool result: ${sse ? 'SSE' : 'JSON'}`, async t => {
   const f = fixture(t), fake = await fakeT3(t, f.home, { sse, keepOpen: sse, tool: () => ({ answer: 'pong' }) });
@@ -16,16 +16,18 @@ for (const sse of [false, true]) test(`T3 handshake, session header, tool result
   assert.ok(fake.calls.every(c => c.authorization === `Bearer ${secret}`));
   assert.deepEqual(fake.calls[2].body.params, { name: 'example', arguments: { value: 1 } });
 });
-test('T3 token required; permissions, regular file and no symlinks; errors never echo token', async t => {
-  const f = fixture(t), file = tokenFile(f.home);
-  assert.throws(() => readT3Token(f.home), /T3 isn't connected on this Mac/);
-  writeFileSync(file, secret, { mode: 0o644 });
-  assert.throws(() => readT3Token(f.home), e => String(e).includes('0600') && !String(e).includes(secret));
-  chmodSync(file, 0o600); assert.equal(readT3Token(f.home), secret);
+test('T3 approval required; 0600, regular file, no symlinks, expiry asks to pair again; errors never echo the token', async t => {
+  const f = fixture(t), file = oauthFile(f.home), grant = (patch = {}) => JSON.stringify({ schema: 1, issuer: 'http://127.0.0.1:3773', clientId: 'c', accessToken: secret, scope: 'orchestration:read orchestration:operate', expiresAt: Date.now() + 3_600_000, pairedAt: Date.now(), ...patch });
+  rmSync(file, { force: true });
+  assert.throws(() => readGrant(f.home), /T3 isn't connected on this Mac.*--t3-pair/);
+  writeFileSync(file, grant(), { mode: 0o644 }); chmodSync(file, 0o644);
+  assert.throws(() => readGrant(f.home), e => String(e).includes('0600') && !String(e).includes(secret));
+  chmodSync(file, 0o600); assert.equal(readGrant(f.home).accessToken, secret);
+  writeFileSync(file, grant({ expiresAt: Date.now() + 1000 })); assert.throws(() => readGrant(f.home), new RegExp(PAIR_AGAIN.slice(0, 30)));
   rmSync(file); symlinkSync(f.config.projectsFile, file);
-  assert.throws(() => readT3Token(f.home), /not a link/);
-  rmSync(file); writeFileSync(file, secret + '\ninvalid', { mode: 0o600 });
-  assert.throws(() => readT3Token(f.home), e => !String(e).includes(secret));
+  assert.throws(() => readGrant(f.home), /not a link/);
+  rmSync(file); writeFileSync(file, '{"schema":1,"accessToken":"has space ' + secret + '"}', { mode: 0o600 });
+  assert.throws(() => readGrant(f.home), e => !String(e).includes(secret));
 });
 test('endpoint fixed outside tests; even test endpoints must be literal IPv4 loopback', t => {
   const f = fixture(t); assert.equal(T3_ENDPOINT, 'http://127.0.0.1:3773/mcp');

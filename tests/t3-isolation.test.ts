@@ -10,7 +10,6 @@ import { macSnapshot } from '../src/server/hq/local/snapshot.js';
 import { activityTarget } from '../src/server/link/live-targets.js';
 import { LinkProjects } from '../src/server/link/projects.js';
 import { fakeT3, thread } from './support/t3.js';
-import { tokenFile } from '../src/server/link/t3/token.js';
 
 test('T3 cannot call inbox, headless, live-session resolver or sessions directory, including without a token', async t => {
   const f = fixture(t), sent: any[] = [];
@@ -25,7 +24,7 @@ test('T3 cannot call inbox, headless, live-session resolver or sessions director
   const talk = new LeadTalk(f.config, s => sent.push(s), { platform: 'darwin', live: forbidden, headless: forbidden, inbox: forbidden });
   t.after(() => talk.close());
   talk.receive(frame());
-  assert.equal(sent[0].state, 'failed'); assert.equal(sent[0].error, "T3 isn't connected on this Mac");
+  assert.equal(sent[0].state, 'failed'); assert.equal(sent[0].error, "T3 isn't connected on this Mac; run `agent-office link --t3-pair` and approve it in T3");
   const fake = await fakeT3(t, f.home, { tool: name => name === 't3_thread_send' ? { runId: 'run-1' } : { thread: thread(), items: [], hasMore: false } });
   const connected = new LeadTalk(f.config, s => sent.push(s), { platform: 'darwin', t3Client: fake.client, live: forbidden, headless: forbidden, inbox: forbidden });
   connected.receive(frame());
