@@ -60,3 +60,11 @@ test('a declined approval and a timeout fail clearly and save nothing', async t 
   await assert.rejects(pairT3(f.home, { issuer: silent.issuer, log: () => {}, onUrl: silent.onUrl, timeoutMs: 50 }), /timed out/);
   assert.throws(() => readGrant(f.home), /isn't connected/);
 });
+
+test('--t3-pair accepts --hours 1–24 and refuses anything else before pairing', async t => {
+  const { linkCommand } = await import('../src/server/link/cli.js');
+  const f = fixture(t), logs: string[] = [];
+  for (const args of [['--t3-pair', '--hours', '0'], ['--t3-pair', '--hours', '25'], ['--t3-pair', '--hours'], ['--t3-pair', 'extra']])
+    assert.equal(await linkCommand(args, f.home, s => logs.push(s)), 2, args.join(' '));
+  assert.ok(logs.every(l => /--t3-pair \[--hours 1-24\]/.test(l)));
+});
