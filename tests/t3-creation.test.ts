@@ -9,7 +9,7 @@ import { linkRegistryFile } from '../src/server/link/project-registry.js';
 import { B9_REQUIRED, startT3Project } from '../src/server/link/t3/availability.js';
 import { fakeT3, thread } from './support/t3.js';
 import { t3Greeting } from '../src/server/link/t3/greeting.js';
-function command(f: ReturnType<typeof fixture>, help = '--name --folder --department --json') {
+function command(f: ReturnType<typeof fixture>, help = 'usage: new-project [--path PATH] [--department {Marketing}] [--json] name') {
   const bin = path.join(f.home, 'Documents/GitHub/AgentHarness/bin/agent-harness'), calls = path.join(f.home, 'calls.jsonl');
   mkdirSync(path.dirname(bin), { recursive: true });
   writeFileSync(bin, `#!${process.execPath}\nimport fs from 'node:fs';\nconst args = process.argv.slice(2);\nif (args[0] === 'office-requests') process.exit(0);\nfs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');\nconsole.log(args[1] === '--help' ? ${JSON.stringify(help)} : JSON.stringify({t3ProjectId:'project-b9',t3ThreadId:'thread-b9'}));\n`, { mode: 0o700 });
@@ -17,7 +17,7 @@ function command(f: ReturnType<typeof fixture>, help = '--name --folder --depart
 }
 test('B9 help gate checks all flags before any project mutation', async t => {
   const f = fixture(t), results: any[] = [];
-  command(f, '--name --folder --json');
+  command(f, 'usage: new-project [--path PATH] [--json] name');
   writeFileSync(f.config.projectsFile, JSON.stringify({ newProjectTransport: 't3', projects: {} }));
   const projects = new LinkProjects(f.config, r => results.push(r), async () => assert.fail('mutation'), async () => assert.fail('app'));
   await projects.receive({ t: 'project.new', id: frame().id, name: 'New' });
@@ -42,10 +42,13 @@ test('B9 New, Add and department use exact argv, private link registry records T
   assert.equal(registry.projects.Existing.t3ThreadId, 'thread-b9');
   await startT3Project(f.config, 'New Project', project.path, 'Marketing');
   assert.deepEqual(calls().filter(a => a[1] !== '--help'), [
-    ['new-project', '--name', 'New Project', '--folder', project.path, '--json'],
-    ['new-project', '--name', 'Existing', '--folder', added, '--json'],
-    ['new-project', '--name', 'New Project', '--folder', project.path, '--department', 'Marketing', '--json'],
+    ['new-project', 'New Project', '--path', project.path, '--json'],
+    ['new-project', 'Existing', '--path', added, '--json'],
+    ['new-project', 'New Project', '--department', 'Marketing', '--json'],
   ]);
+  // B9 registers T3 projects in projects.json itself; the link files no second registration request.
+  const requests = path.join(f.home, 'Library/Application Support/AgentHarness/office-requests');
+  assert.equal(existsSync(requests) ? (await import('node:fs')).readdirSync(requests).filter(n => n.endsWith('.json')).length : 0, 0);
 });
 test('B9 greeting reads the first run assistant answer without sending a new turn', async t => {
   const f = fixture(t), fake = await fakeT3(t, f.home, { tool: name => {

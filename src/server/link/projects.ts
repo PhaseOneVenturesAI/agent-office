@@ -56,7 +56,8 @@ export class LinkProjects {
       await this.run('git', ['init', '-b', 'main'], dir);
       mkdirSync(path.join(dir, '.agent-office'), { mode: 0o700 });
       const p: LinkProject = { name: f.name, path: dir, localState: 'draft', office: 'draft', ...(useT3 ? await startT3Project(this.config, f.name, dir) : { leadSessionId: randomUUID() }) };
-      saveProject(this.config, p); writeRequest(this.config, 'new-project', f.id, p);
+      // A T3 project is already registered in projects.json by the harness's new-project; no second request.
+      saveProject(this.config, p); if (!useT3) writeRequest(this.config, 'new-project', f.id, p);
       const greeting = useT3 ? await t3Greeting(this.config.home, p.t3ThreadId!, this.abort.signal) : await this.start(this.config, dir, p.leadSessionId!, STUDIO_PROMPT, this.abort.signal);
       return { ...p, greeting };
     }
@@ -110,7 +111,7 @@ export class LinkProjects {
       if (useT3) Object.assign(p, await startT3Project(this.config, p.name, dir));
       else p.leadSessionId = randomUUID();
     }
-    saveProject(this.config, p); writeRequest(this.config, 'add-project', f.id, p);
+    saveProject(this.config, p); if (!(useT3 && !hasLead)) writeRequest(this.config, 'add-project', f.id, p);
     const greeting = hasLead ? undefined : useT3 ? await t3Greeting(this.config.home, p.t3ThreadId!, this.abort.signal) : await this.start(this.config, dir, p.leadSessionId!, MAIN_LEAD_PROMPT, this.abort.signal);
     return { ...p, greeting };
   }

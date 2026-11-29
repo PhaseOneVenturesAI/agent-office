@@ -19,12 +19,13 @@ export async function guardT3Creation(config: MacConfig) {
 }
 export async function requireB9(config: MacConfig) {
   const help = await command(config, ['new-project', '--help']);
-  if (!['--name', '--folder', '--department', '--json'].every(flag => new RegExp(`${flag}(?=[\\s=,\\[<]|$)`).test(help))) throw new T3Error(B9_REQUIRED);
+  if (!['--path', '--department', '--json'].every(flag => new RegExp(`${flag}(?=[\\s=,\\[\\]<]|$)`).test(help))) throw new T3Error(B9_REQUIRED);
 }
 export async function startT3Project(config: MacConfig, name: string, folder: string, department?: string) {
   if (!path.isAbsolute(folder)) throw new T3Error('T3 project folder must be absolute');
   await requireB9(config);
-  const stdout = await command(config, ['new-project', '--name', name, '--folder', folder, ...(department ? ['--department', department] : []), '--json']);
+  // Harness B9: `new-project <Name> --path <abs> --json`, or `new-project <Name> --department <Dept> --json` (path from projects.json). Never `--repo`.
+  const stdout = await command(config, department ? ['new-project', name, '--department', department, '--json'] : ['new-project', name, '--path', folder, '--json']);
   try {
     const result = JSON.parse(stdout);
     if (!t3Id(result.t3ProjectId) || !t3Id(result.t3ThreadId)) throw Error();
