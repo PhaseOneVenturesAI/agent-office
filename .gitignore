@@ -6,3 +6,4 @@ dist
 pw.txt
 __pycache__/
 .upgrade/
+.paradev/shots-e2e-colleagues/

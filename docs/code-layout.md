@@ -90,3 +90,16 @@ One adapter file in `src/server/providers/`, one entry in `PROVIDERS` in `src/se
 `tests/size.test.ts` holds every `.ts` and `.css` file under `src/` to 600 lines. It asks `git ls-files` for them (tracked, and new ones that aren't ignored) rather than walking the folder, so a worktree checked out inside the repo can't trip it. The files that were longer when it came in are listed in `CEILINGS`, each with the length it had then: they may shrink, but never grow past it. Once one is down to 600 lines or fewer, or gone, the test fails until you take it off the list, so the list only gets shorter.
 
 When it fails, split the file along the registries: a feature's code goes in its folder, a message handler in its domain's file, a tick or a key in the feature it's for, and what the page keeps of it in its own slice. Raising a ceiling, or adding a file to the list, only hands the problem to the next person, so the honest way to make room is to split the file. When you shrink a listed file, lower its ceiling to its new length in the same change, so it can't grow back.
+
+## Colleague staging
+
+Run on macOS or Linux after installing the locked dependencies. The harness uses installed Chrome or Chromium. Set `CHROME_BIN` to its executable if it lives elsewhere.
+
+```sh
+npm run build
+node --import tsx tests/e2e/colleague-staging.mjs
+```
+
+The office binds a free loopback port and uses a temporary home. The fixtures include five local Git repositories, two ways to match an HQ manager, two members, a signed local Access identity, and a synthetic Mac node. The provider and GitHub fixtures only answer local reads. The task queue is paused and Chromium uses fake microphone and display streams.
+
+The run exercises the production build, routes and WebSocket handlers. It logs in with local passwords on desktop and checks the Access redirect to `/lite` on phone. It covers elevator visibility, worker cards, the queue and boards, chat and media, HQ and Studio permissions, pitch reviews, owner limits, and pre-#129 data. It exits nonzero if a check fails and writes `report.json`, browser screenshots and office logs under `.paradev/shots-e2e-colleagues/`. Set `COLLEAGUE_E2E_LABEL` to a lowercase label to keep separate runs. The report lists the checks and screenshots for each fixture role.
