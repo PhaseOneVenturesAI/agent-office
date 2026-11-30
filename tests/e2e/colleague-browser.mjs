@@ -219,17 +219,18 @@ async function waitForVoice(page, description, predicate, argument, timeout = ch
 export async function voiceBetween(a, b) {
   const ids = [a, b].map(c => c.received.find(f => f.t === 'welcome').you);
   const pair = [[a.page, ids[1]], [b.page, ids[0]]];
+  const receiveAudio = (page, id, description) => waitForVoice(page, description, async other => {
+    const conn = window.__voice.conns.get(other);
+    if (conn?.pc.connectionState !== 'connected' || !conn.audioStream?.getAudioTracks().length) return false;
+    return [...(await conn.pc.getStats()).values()].some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0);
+  }, id, 20_000);
   for (const [page] of pair) {
     await lock(page);
     await page.keyboard.press('KeyV');
     await waitForVoice(page, 'Join voice with the microphone muted', () => window.__voice.inVoice && window.__voice.muted);
     await page.keyboard.press('KeyM');
   }
-  for (const [page, id] of pair) await waitForVoice(page, 'Receive audio from the other browser', async other => {
-    const conn = window.__voice.conns.get(other);
-    if (conn?.pc.connectionState !== 'connected' || !conn.audioStream?.getAudioTracks().length) return false;
-    return [...(await conn.pc.getStats()).values()].some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0);
-  }, id, 20_000);
+  for (const [page, id] of pair) await receiveAudio(page, id, 'Receive audio from the other browser');
   for (const [page] of pair) { await lock(page); await page.keyboard.press('KeyM'); }
   await lock(a.page);
   const remoteMuted = (muted) => waitForVoice(b.page, `See the manager’s microphone ${muted ? 'muted' : 'active'}`,
@@ -250,17 +251,23 @@ export async function voiceBetween(a, b) {
   await volume(1);
   await stand(b.page, -16, 4, -16, 6);
   await volume(0.2);
-  await ride(a.page, 'hq', 'HQ');
-  await volume(0);
-  const crossFloorConnection = await a.page.evaluate(id => window.__voice.conns.get(id)?.pc.connectionState === 'connected', ids[1]);
-  await ride(a.page, 'plimbo', 'Plimbo');
-  for (const [page, id] of pair) await waitForVoice(page, 'Reconnect on the shared floor', other => window.__voice.conns.get(other)?.pc.connectionState === 'connected', id);
+  let crossFloorConnection = false;
+  const floorRoundTrips = 2;
+  for (let trip = 1; trip <= floorRoundTrips; trip++) {
+    await ride(a.page, 'hq', 'HQ');
+    await volume(0);
+    await waitForVoice(b.page, 'See the manager leave the shared floor', id => window.__office.store.peers.get(id)?.floor !== 'plimbo', ids[0]);
+    const oldConnections = await Promise.all(pair.map(([page, id]) => page.evaluate(other => window.__voice.conns.has(other), id)));
+    crossFloorConnection ||= oldConnections.some(Boolean);
+    await ride(a.page, 'plimbo', 'Plimbo');
+    for (const [page, id] of pair) await receiveAudio(page, id, `Receive audio again after floor round trip ${trip}`);
+  }
   for (const [page] of pair) {
     await menu(page, /^.*Leave voice/);
     await waitForVoice(page, 'Leave voice', () => !window.__voice.inVoice);
   }
   for (const [page, id] of pair) await waitForVoice(page, 'See the other browser leave voice', other => window.__office.store.peers.get(other)?.voice === false, id);
-  return { audioReceivedBothWays: true, volume: { near: 1, far: 0.2, otherFloor: 0 }, crossFloorConnection };
+  return { audioReceivedBothWays: true, volume: { near: 1, far: 0.2, otherFloor: 0 }, floorRoundTrips, crossFloorConnection };
 }
 
 export async function screenShare(a, b) {
