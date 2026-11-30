@@ -188,6 +188,8 @@ HQ has up to six project areas with dashed owner-colour borders, low project sig
 
 The pitch room shows the owner's selected Mac-linked pitch. Managers can inspect it and its images while on HQ, but cannot give verdicts. Only the signed-in owner can send verdicts, through the existing Mac link. The link writes bounded, private `.agent-office/pitch-feedback.json`; a fresh snapshot supplies the saved stamp. Managers and coworkers cannot submit reviews. Ordinary-floor pitch access remains owner-only. HQ chat is labelled with the sender's account name and reaches only current HQ occupants; it is not saved in building-wide chat history. Worker spawning, station prompts, meetings and queue execution are blocked on HQ for everyone. Manager access grants no merge, publish or spending approval.
 
+Use the elevator or the `/lite` floor picker to reach the work shortcuts on a repository floor. HQ’s shortcuts lead to the portfolio and linked work.
+
 ## Saved owner colours
 
 At startup, the office imports saved account colours from `cubbies.json` into `owner-appearance.json` in the server data directory. The new file is private and keyed by account. The old file stays in place. Accounts without a saved colour use their stable default.

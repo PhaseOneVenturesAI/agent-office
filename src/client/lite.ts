@@ -147,7 +147,11 @@ function renderWorkers() {
   const list = byUrgency(store.workers.values());
   const ul = $('workers');
   ul.replaceChildren(...list.map(workerCard));
-  if (!list.length) ul.append(h('li.lite-empty', {}, store.project ? 'Nobody is working on this floor. ✨ New task hires someone.' : 'No workers here.'));
+  if (!list.length) {
+    const hasWorkShortcuts = store.project && !store.currentFloor()?.hq;
+    const text = hasWorkShortcuts ? 'Nobody is working on this floor. ✨ New task hires someone.' : 'No workers here.';
+    ul.append(h('li.lite-empty', {}, text));
+  }
   $('waiting-now').textContent = waitingLabel(waitingInOrder(list));
   renderTitle();
 }
@@ -342,6 +346,9 @@ $('btn-new').addEventListener('click', () => sendToWorker('✨ New task'));
 installLiteBoard(net);
 
 function renderNav() {
+  const hq = !!store.currentFloor()?.hq;
+  $('lite-nav').classList.toggle('hq-nav', hq);
+  for (const id of ['btn-issues', 'btn-pulls', 'btn-queue', 'btn-new']) $(id).classList.toggle('hidden', hq);
   const count = (id: string, n: number) => ($(id).querySelector('.n')!.textContent = n ? String(n) : '');
   count('btn-issues', store.issues.items.filter((i) => i.state === 'OPEN').length);
   count('btn-pulls', store.pulls.items.filter((p) => p.state === 'OPEN').length);
@@ -350,6 +357,8 @@ function renderNav() {
 store.on('issues', renderNav);
 store.on('pulls', renderNav);
 store.on('queue', renderNav);
+store.on('floor', renderNav);
+store.on('floors', renderNav);
 
 // ---- What you have open, for the others (see PeerInfo.doing) -----------------------------------
 let doingSent: string | undefined;
