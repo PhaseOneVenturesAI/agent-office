@@ -14,7 +14,7 @@ export interface PitchPiece {
 }
 export interface PitchBrief { title: string; audience: string; goal: string; constraints: string[] }
 export interface PitchDirection { id: string; title: string; summary: string; image?: DraftImage }
-export interface PitchCost { id: string; tool: string; what: string; estimate: number; status: 'asked' | 'ok' | 'declined' | 'spent'; spent?: number }
+export interface PitchCost { id: string; tool: string; what: string; estimate: number; status: 'asked' | 'ok' | 'declined' | 'spent'; spent?: number; confirmation?: 't3' }
 export interface Pitch { brief?: PitchBrief; directions?: PitchDirection[]; picked?: string; costs?: PitchCost[]; budget?: { session: number }; department: string; lead: string; status: 'building' | 'ready'; version: string; pieces: PitchPiece[] }
 export interface PitchView {
   /** HQ display location; floorId remains the source project. */

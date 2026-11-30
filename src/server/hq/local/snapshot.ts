@@ -1,6 +1,6 @@
-import { rememberRoots } from '../../link/t3/activity.js';
+import { rememberRoots, workerDepartment } from '../../link/t3/activity.js';
 import { t3Id } from '../../link/t3/registry.js';
-import { snapshotThreads, threadNeeds, threadStatus } from '../../link/t3/presence.js';
+import { snapshotThreads, threadBlock, threadNeeds, threadStatus } from '../../link/t3/presence.js';
 import { requestStatuses } from '../../link/project-requests.js';
 import { projectRegistry } from '../../link/project-registry.js';
 import { sessionStatuses } from './sessions.js';
@@ -61,7 +61,11 @@ export async function macSnapshot(config: MacConfig, deps: { run?: Run; isAlive?
   const threads = await (deps.t3 ?? snapshotThreads)(config.home, ids.filter((id): id is string => !!id));
   const thread = (id?: string) => threads?.find(t => t.threadId === id);
   const t3Status = (id?: string) => ({ ...threadStatus(thread(id)), transport: 't3' as const });
-  if (cofounder && typeof cofounder === 'object') frame.cofounder = cofounder.transport === 't3' ? t3Status(t3Id(cofounder.t3ThreadId)) : status([cofounder.leadSessionId, cofounder.leadAppSession]);
+  if (cofounder?.transport === 't3') {
+    const id = t3Id(cofounder.t3ThreadId);
+    frame.cofounder = t3Status(id);
+    frame.cofounderNeeds = threadNeeds(thread(id));
+  } else if (cofounder) frame.cofounder = status([cofounder.leadSessionId, cofounder.leadAppSession]);
   const needs = readNeeds(path.join(config.home, 'Library/Application Support/AgentHarness/needs.json'));
   const seen = new Set<string>();
   const deadline = Date.now() + 8000; let calls = 0;
@@ -72,12 +76,25 @@ export async function macSnapshot(config: MacConfig, deps: { run?: Run; isAlive?
   for (const entry of entries) {
     let scope;
     try { scope = await projectScope(entry.path, execute); } catch { continue; }
-    if (entry.transport === 't3') rememberRoots(config.home, entry.path, scope.roots);
+    const t3 = entry.transport === 't3';
+    if (t3) rememberRoots(config.home, entry, scope.roots, threads);
     let agents: ReturnType<typeof presence> = [];
     try { agents = presence(scope.roots, runsDir(config.home), deps.isAlive); } catch { /* next observation retries */ }
-    const workers = agents.map(a => a.agent).filter(a => !seen.has(a.id)).slice(0, 64 - seen.size);
+    const workers = agents.filter(a => !seen.has(a.agent.id)).slice(0, 64 - seen.size).map(({ agent, folder, lead }) => {
+      if (!t3) return agent;
+      const departmentIndex = workerDepartment(config.home, entry, folder, lead);
+      // T3 identity and paths stay on the Mac. Only the department position crosses the link.
+      const { lead: _lead, ...worker } = agent;
+      return { ...worker, ...(departmentIndex === undefined ? {} : { departmentIndex }) };
+    });
     workers.forEach(a => seen.add(a.id));
-    const project = { ...entry.project, requestStatus: requests.find(r => r.project === entry.project.name)?.status, leadStatus: entry.transport === 't3' ? t3Status(entry.t3ThreadId) : headlessIdle(config.home, entry.path, entry.sessions, status(entry.sessions)), departmentLeads: entry.project.departmentLeads.map((d, i) => ({ ...d, leadStatus: entry.transport === 't3' ? t3Status(entry.departments[i]?.t3ThreadId) : status(entry.departments[i]?.ids ?? []) })), needs: threadNeeds(entry.transport === 't3' ? [thread(entry.t3ThreadId), ...entry.departments.map(d => thread(d.t3ThreadId))] : [], needsFor(needs, entry.path, scope.roots)) };
+    const main = t3 ? thread(entry.t3ThreadId) : undefined;
+    const project = { ...entry.project, requestStatus: requests.find(r => r.project === entry.project.name)?.status,
+      leadStatus: t3 ? t3Status(entry.t3ThreadId) : headlessIdle(config.home, entry.path, entry.sessions, status(entry.sessions)), blocked: threadBlock(main),
+      departmentLeads: entry.project.departmentLeads.map((d, i) => ({ ...d,
+        leadStatus: t3 ? t3Status(entry.departments[i]?.t3ThreadId) : status(entry.departments[i]?.ids ?? []),
+        ...(t3 ? { needs: threadNeeds(thread(entry.departments[i]?.t3ThreadId)) } : {}),
+      })), needs: threadNeeds(main, needsFor(needs, entry.path, scope.roots)) };
     let pitch;
     try { const local = localPitch(entry.path); pitch = local.pitch; deps.images?.set(frame.projects.length, local.images); } catch { /* no published pitch */ }
     let draft;

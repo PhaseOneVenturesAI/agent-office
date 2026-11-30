@@ -23,14 +23,20 @@ const projects = [
 const { tsImport } = await import('tsx/esm/api');
 const { projectLeads } = await tsImport('../src/server/hq/leads.ts', import.meta.url);
 const { liveProjects } = await tsImport('../src/server/hq/live.ts', import.meta.url);
+const { projectWorkView } = await tsImport('../src/server/hq/live-work.ts', import.meta.url);
 const { publicProjects } = await tsImport('../src/shared/protocol/hq.ts', import.meta.url);
 const macSnapshot = { projects: projects.map((p, i) => ({ project: { ...p, lead: `private-lead-${i}`, leadStatus: { status: ['busy', 'idle', 'off', 'busy'][i], updatedAt: Date.now(), ...(i === 0 ? { transport: 't3' } : {}) } }, agents: [{ id: `harness:${100 + i}`, role: 'builder', tool: 'codex', task: `Build ${p.name}`, branch: 'feature', status: 'working', lead: `private-lead-${i}` }] })) };
+Object.assign(macSnapshot.projects[0].project.departmentLeads[0], {
+  leadStatus: { status: 'busy', updatedAt: Date.now(), transport: 't3', active: false },
+  needs: { open: 2, items: ['Needs your answer in T3'], stale: false, at: new Date().toISOString() },
+});
+macSnapshot.projects[1].project.blocked = 'dependency';
 const sources = macSnapshot.projects.map(row => ({ mac: true, floorId: '', projects: [row.project], agents: row.agents, computerName: 'Mac mini', observedAt: Date.now() }));
 let held = [];
 const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine,
   ...(mine ? { mac: { computerName: 'Mac mini', connected: true, lastSeen: Date.now() } } : {}),
   projects: publicProjects(liveProjects(macSnapshot.projects.map(p => p.project), sources), mine),
-  leads: [{ id: 'cofounder', mac: true, project: 'HQ', projectIndex: -1, title: 'Cofounder', role: 'Chief of staff', computer: 'Mac mini', where: 'hq', needsYou: false, leadStatus: { status: 'unknown', updatedAt: 0 } }, ...projectLeads(macSnapshot.projects.map(p => p.project), sources, [{ id: 'normal', name: 'Plimbo' }], mine)].map(l => ({ ...l, conversation: relay.view('owner', l.id, mine ? 'owner' : 'manager'), messages: held.filter(m => m.lead === l.id) })) });
+  leads: [{ id: 'cofounder', mac: true, project: 'HQ', projectIndex: -1, title: 'Cofounder', role: 'Chief of staff', computer: 'Mac mini', where: 'hq', needsYou: false, leadStatus: { status: 'unknown', updatedAt: 0 } }, ...projectLeads(macSnapshot.projects.map(p => p.project), sources, [{ id: 'normal', name: 'Plimbo' }], mine)].map(l => ({ ...l, ...(l.project === 'Plimbo' && l.departmentIndex === undefined ? { doing: 'editing hero.tsx' } : {}), conversation: relay.view('owner', l.id, mine ? 'owner' : 'manager'), messages: held.filter(m => m.lead === l.id) })) });
 const { HQTalk } = await tsImport('../src/server/hq/talk.ts', import.meta.url);
 const data = mkdtempSync(`${root}/.paradev/talk-ui-`);
 const linkFrames = [];
@@ -147,10 +153,22 @@ async function close() {
   await page.locator('.lead-talk .close').click();
   await page.waitForFunction(() => window.__office.player.hasMouse);
 }
+async function leadSignals(prefix, main, department) {
+  return page.evaluate(([prefix, main, department]) => {
+    const scene = window.__office.scene;
+    const ceo = scene.getObjectByName(`${prefix}-${main}`), dept = scene.getObjectByName(`${prefix}-${department}`);
+    return [ceo, dept].map(body => ({ hand: body.userData.handRaised, glow: !!body.getObjectByName('hq-working-glow') }));
+  }, [prefix, main, department]);
+}
 try {
   await setup('owner'); await enter(); publish();
   const main = 'project:Plimbo:ceo', department = hq(true).leads.find(l => l.project === 'Plimbo' && l.departmentIndex === 0).id;
   await page.waitForFunction(() => window.__office.scene.getObjectByName('hq-body-cofounder'));
+  assert.deepEqual(await leadSignals('hq-body', main, department), [{ hand: false, glow: true }, { hand: true, glow: false }]);
+  const wall = await page.evaluate(() => window.__office.office.hq.group.getObjectByName('hq-portfolio').material.map.image.__texts);
+  for (const line of ['CEO · Working', 'editing hero.tsx', 'Blocked · Waiting on another T3 thread', 'Needs you · 2', 'Needs your answer in T3']) assert.ok(wall.includes(line), line);
+  await stand(-5, 6, -5, -13, .12); await shot('10-portfolio-status');
+  await stand(-8.55, -6.05, -11.5, -7.55, -.15); await shot('11-working-halo-hq');
   await stand(-11.5, -2, -11.5, -7.5, .02);
   await open(main); await chat('Can you check our next milestone?'); await shot('01-hq-chat'); await close();
   await open(department); await chat('What is the next marketing task?'); await shot('02-department-chat');
@@ -174,7 +192,9 @@ try {
   await page.evaluate(() => { const s = window.__office.store; s.floor = 'normal'; s.project.name = 'Plimbo'; s.emit('floor'); });
   publish();
   await page.waitForFunction(() => window.__office.scene.getObjectByName('project-body-project:Plimbo:ceo'));
-  assert.equal(await page.evaluate(() => window.__office.scene.getObjectByName('linked-project-leads').children.length), 3);
+  assert.equal(await page.evaluate(() => window.__office.scene.getObjectByName('linked-project-leads').children.filter(o => o.name.startsWith('project-body-')).length), 3);
+  assert.deepEqual(await leadSignals('project-body', main, department), [{ hand: false, glow: true }, { hand: true, glow: false }]);
+  await stand(-3.15, 11.7, -3.4, 9, -.1); await shot('12-department-hand-project');
   await stand(-5, 12, -5, 9, .02); await open(main);
   assert.match(await page.locator('.talk-log').innerText(), /Can you check our next milestone/);
   await chat('Hello from the project floor');
@@ -182,7 +202,7 @@ try {
   await shot('04-project-floor-lead'); await close();
   // Coworkers see figures/status on Plimbo, with no interaction target, hint or chat.
   await account('outsider');
-  const watch = hq(false).leads.filter(l => l.floorId === 'normal').map(({ conversation, messages, ...lead }) => lead);
+  const watch = projectWorkView(hq(false).leads.filter(l => l.floorId === 'normal').map(({ conversation, messages, ...lead }) => lead), false);
   push(page, { t: 'hq' });
   push(page, { t: 'hq.leads', view: { ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine: false, manager: false, leads: watch } });
   await page.waitForTimeout(200);
@@ -226,6 +246,11 @@ try {
   await shot('05-lite-chat');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.locator('.lead-talk .close').click();
+  await page.locator('#btn-hq').click();
+  await page.locator('.hq-portfolio-status').first().getByText('CEO · Working · editing hero.tsx', { exact: true }).waitFor();
+  await page.getByText('Blocked · Waiting on another T3 thread', { exact: true }).waitFor();
+  await page.getByText('Needs you · 2', { exact: true }).waitFor();
+  await page.locator('.modal button.close').click();
   roleNow = 'manager';
   await page.evaluate(() => { window.__lite.store.me.account.name = 'Ivan'; window.__lite.store.emit('me'); });
   publish();

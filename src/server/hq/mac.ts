@@ -3,7 +3,7 @@ import { HQLiveWork, leadWorkTarget } from './live-work.js';
 import type { HQLead } from '../../shared/protocol/hq.js';
 import { MacLimits, type MacLimitsViewers } from '../limits/mac.js';
 import { HQTalk } from './talk.js';
-import { cleanLeadStatus, type LeadStatus } from '../../shared/protocol/hq.js';
+import { cleanLeadStatus, cleanNeeds, type HQNeeds, type LeadStatus } from '../../shared/protocol/hq.js';
 import { Pairings } from '../link/pairings.js';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import { macSignature, type MacProject, MAC_BYTES } from './wire.js';
 import type { LeadSource } from './leads.js';
 import { PitchStore } from '../pitch/store.js';
 interface Record { owner: string; floor: string; nodeId: string; computerId?: string; computerName?: string; lastSeen?: number }
-interface Observation { nodeId: string; computerName: string; observedAt: number; projects: MacProject[]; cofounder?: LeadStatus }
+interface Observation { nodeId: string; computerName: string; observedAt: number; projects: MacProject[]; cofounder?: LeadStatus; cofounderNeeds?: HQNeeds }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,128}$/.test(v);
 /** Invitations persist; observations, workers and session identities never do. */
 export class HQMac {
@@ -101,6 +101,7 @@ export class HQMac {
     const transport = this.remembered(owner)?.cofounder?.transport;
     if (transport) return { status: 'unknown', updatedAt: 0, transport };
   }
+  cofounderNeeds(owner: string) { return this.freshest(owner)?.live.cofounderNeeds; }
   activity(owner: string, lead: HQLead) { return this.work.get(this.freshest(owner)?.record.nodeId, leadWorkTarget(lead)); }
   refresh() {
     if (this.work.sweep()) this.changed();
@@ -145,7 +146,9 @@ export class HQMac {
     const live = this.remembered(owner);
     if (!live) return;
     const offline = (last?: LeadStatus): LeadStatus => ({ ...last, status: 'off', updatedAt: live.observedAt });
-    return live.projects.map(row => ({ mac: true, floorId: '', projects: [{ ...row.project, leadStatus: offline(row.project.leadStatus), departmentLeads: row.project.departmentLeads.map(d => ({ ...d, leadStatus: offline(d.leadStatus) })) }], agents: [], computerName: live.computerName, observedAt: live.observedAt }));
+    const stale = (needs?: HQNeeds) => needs && { ...needs, stale: true };
+    return live.projects.map(row => ({ mac: true, floorId: '', projects: [{ ...row.project, leadStatus: offline(row.project.leadStatus), needs: stale(row.project.needs),
+      departmentLeads: row.project.departmentLeads.map(d => ({ ...d, leadStatus: offline(d.leadStatus), needs: stale(d.needs) })) }], agents: [], computerName: live.computerName, observedAt: live.observedAt }));
   }
   projects(owner: string) { return this.freshest(owner)?.live.projects.map(p => p.project); }
   sources(owner: string): LeadSource[] | undefined {
@@ -216,11 +219,16 @@ export class HQMac {
       const { own: _own, workers: _workers, ...project } = clean.projects[0];
       // Department positions are the send target: never shift them by dropping malformed entries.
       if (project.departmentLeads.length !== row.project.departmentLeads.length) return true;
-      const agents = clean.agents.filter(a => a.id.startsWith('harness:') && a.role !== 'lead' && ['working', 'idle'].includes(a.status) && !seen.has(a.id));
+      const agents = clean.agents.flatMap((a, i) => {
+        if (!a.id.startsWith('harness:') || a.role === 'lead' || !['working', 'idle'].includes(a.status) || seen.has(a.id)) return [];
+        const index = row.agents[i].departmentIndex;
+        return [Number.isInteger(index) && index >= 0 && index < project.departmentLeads.length ? { ...a, departmentIndex: index as number } : a];
+      });
       agents.forEach(a => seen.add(a.id));
       projects.push({ project, agents, ...(clean.pitch ? { pitch: clean.pitch } : {}), ...(clean.draft ? { draft: clean.draft } : {}) });
     }
-    this.live.set(this.key(owner, r.computerId!), { nodeId, computerName: this.admitted.get(nodeId)!, observedAt: Math.min(this.now(), f.observedAt), projects, cofounder: cleanLeadStatus(f.cofounder) });
+    this.live.set(this.key(owner, r.computerId!), { nodeId, computerName: this.admitted.get(nodeId)!, observedAt: Math.min(this.now(), f.observedAt), projects,
+      cofounder: cleanLeadStatus(f.cofounder), cofounderNeeds: cleanNeeds(f.cofounderNeeds) });
     this.hq.studio?.sync(owner, projects);
     projects.forEach((p, i) => this.pitches.publish(`hq-mac-${nodeId}-${i}`, owner, p.pitch));
     this.pitches.retain(key => !key.startsWith(`hq-mac-${nodeId}-`) || projects.some((_, i) => key === `hq-mac-${nodeId}-${i}`));

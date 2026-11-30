@@ -3,15 +3,14 @@ import { leadRecoveryHint } from '../../../shared/protocol/lead-talk';
 import type { Net } from '../../net';
 import { store } from '../../state';
 import { h, openModal } from '../../ui/dom';
+import { leadStatusLabel } from './portfolio';
 import './talk.css';
 export function wireTalk(net: Net) {
   const refresh = () => net.send({ t: 'hq.leads.get' });
   store.on('floor', refresh); store.on('me', refresh); net.onStatus(up => { if (up) refresh(); });
   refresh();
 }
-export function leadStatus(lead: HQLead) {
-  return { busy: 'working', idle: 'idle', off: 'offline', unknown: 'status unknown' }[lead.leadStatus?.status ?? 'unknown'];
-}
+export function leadStatus(lead: HQLead) { return leadStatusLabel(lead.leadStatus).toLowerCase(); }
 export function openTalk(net: Net, id: string, extra?: { el: HTMLElement; close(): void }) {
   if (!store.leadTalk?.mine && !store.leadTalk?.manager) { extra?.close(); return; }
   const account = store.me.account?.name;

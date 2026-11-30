@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanPitch } from '../src/shared/pitch/clean.js';
 import { localPitch } from '../src/server/cubbies/local/pitch.js';
-import { pitchSpend } from '../src/shared/pitch/flow.js';
+import { costLabel, pitchSpend } from '../src/shared/pitch/flow.js';
 import { PitchDecisions } from '../src/server/pitch/decisions.js';
 import { startPitch, pitchAction } from '../src/server/pitch/actions.js';
 import { pitchChanged, pitchView } from '../src/server/ws/handlers/pitch.js';
@@ -17,6 +17,7 @@ const base: Pitch = { department: 'Marketing', lead: 'Marketing lead', status: '
   budget: { session: 10 }, costs: [{ id: 'one', tool: 'Tool', what: 'One render', estimate: 6, status: 'asked' }, { id: 'two', tool: 'Tool', what: 'Another render', estimate: 5, status: 'asked' }] };
 function folder(t: any) { mkdirSync('.paradev', { recursive: true }); const dir = mkdtempSync(path.resolve('.paradev/pitch-flow-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; }
 const action = (action: PitchAction['action'], id: string): PitchAction => ({ t: 'pitch.action', project: 'Plimbo', version: 'v1', action, id });
+const askInT3 = 'Jonathan tapped OK on cost one (One render, up to $6) in the office. Spending requires Jonathan’s approval. Ask him with a T3 question card and spend only after he approves there.';
 test('additive cleaner caps publication fields and drops junk at local and shared boundaries', t => {
   const raw: any = { ...base, secret: 'junk', brief: { title: 't'.repeat(500), audience: 'a'.repeat(600), goal: 'g'.repeat(600), constraints: Array(20).fill('c'.repeat(500)), bad: 'junk' },
     directions: [...base.directions!, { id: 'd', title: 'D' }], costs: Array.from({ length: 40 }, (_, i) => ({ ...base.costs![0], id: `c${i}`, extra: 'junk' })) };
@@ -43,8 +44,13 @@ test('decision ledger reserves budget, refuses repeated picks and OKs, never inv
   assert.throws(() => ledger.act('owner', 'Plimbo', base, action('ok', 'two'), () => {}), /remaining session budget/);
   assert.throws(() => ledger.act('owner', 'Plimbo', base, action('ok', 'one'), () => {}), /unanswered/);
   ledger.act('owner', 'Plimbo', base, action('decline', 'two'), text => sent.push(text));
-  assert.deepEqual(sent, ['Jonathan picked direction Gallery (a)', 'Jonathan OKs cost one (One render, up to $6) for this one call', 'Jonathan declines cost two']);
-  assert.equal(pitchSpend(new PitchDecisions(dir).view('owner', 'Plimbo', { ...base, costs: [] })).remaining, 4);
+  assert.deepEqual(sent, ['Jonathan picked direction Gallery (a)', askInT3, 'Jonathan declines cost two']);
+  const restored = new PitchDecisions(dir).view('owner', 'Plimbo', { ...base, costs: [] });
+  assert.equal(costLabel(restored.costs![0]), 'Asked in T3');
+  assert.equal(costLabel(cleanPitch(restored, true)!.costs![0]), 'Asked in T3');
+  assert.equal(costLabel(cleanPitch(restored)!.costs![0]), 'OK recorded');
+  assert.equal(costLabel({ ...base.costs![0], status: 'ok' }), 'OK recorded');
+  assert.equal(pitchSpend(restored).remaining, 4);
   const spent = ledger.view('owner', 'Plimbo', { ...base, costs: [{ ...base.costs![0], status: 'spent', spent: 4 }] });
   assert.equal(pitchSpend(spent).spent, 4); assert.equal(pitchSpend(spent).remaining, 6);
   assert.equal(pitchSpend(ledger.view('owner', 'Plimbo', { ...base, costs: [] })).spent, 4);
@@ -66,7 +72,7 @@ test('fake linked node: owner-only start/Pick/OK/Decline, exact lead.send texts 
   const start = reply(); assert.deepEqual(start.target, { project: 'Plimbo', department: 0 });
   assert.equal(start.text, 'Start a pitch brief for Plimbo Marketing: ask Jonathan 3–5 short questions here, then write the brief to `.agent-office/pitch.json` `brief` and pin 2–3 cheap directions in `directions`.');
   pitchAction(f.ctx, owner, action('pick', 'a')); assert.equal(reply().text, 'Jonathan picked direction Gallery (a)');
-  pitchAction(f.ctx, owner, action('ok', 'one')); assert.equal(reply().text, 'Jonathan OKs cost one (One render, up to $6) for this one call');
+  pitchAction(f.ctx, owner, action('ok', 'one')); assert.equal(reply().text, askInT3);
   assert.throws(() => pitchAction(f.ctx, owner, action('ok', 'two')), /remaining session budget/);
   pitchAction(f.ctx, owner, action('decline', 'two')); assert.equal(reply().text, 'Jonathan declines cost two');
   assert.equal(pitchView(f.ctx, f.ctx.floorOf(manager), manager)?.readOnly, true);

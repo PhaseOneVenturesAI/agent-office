@@ -1,6 +1,7 @@
 import type { HQLead, HQNeeds, HQProject } from '../../../shared/protocol/hq';
 import { needsLabel } from '../../../shared/protocol/hq';
 import { h } from '../../ui/dom';
+import { portfolioSignals } from './portfolio';
 export function needsElement(needs?: HQNeeds, raised = false) {
   const el = h('section.hq-needs', { 'aria-label': 'Needs you' });
   if (needs || raised) {
@@ -17,5 +18,10 @@ export function projectElement(p: HQProject) {
   if (workers.length > 5) section.append(h('p', {}, `+${workers.length - 5} more`));
   if (!workers.length) section.append(h('p', {}, 'No live workers'));
   return section;
+}
+export function portfolioElement(p: HQProject, leads: HQLead[] = []) {
+  const { status, doing, blocked, waiting, first } = portfolioSignals(p, leads);
+  return h('div.hq-portfolio-status', {}, h('p', {}, p.hasMainLead ? `CEO · ${status}${doing ? ` · ${doing}` : ''}` : status),
+    h('p', {}, `Blocked · ${blocked}`), h('p', {}, `Needs you · ${waiting}`), first ? h('p', {}, first) : null);
 }
 export const leadNeeds = (lead?: HQLead) => needsElement(lead?.needs, lead?.needsYou);

@@ -3,7 +3,7 @@ import type { Pitch, PitchCost, PitchDirection } from '../protocol/pitch.js';
 const text = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, n) : '';
 const money = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1_000_000;
 /** Additive, bounded publication fields. Never forward arbitrary JSON or image paths. */
-export function cleanPitchFlow(raw: any): Partial<Pitch> {
+export function cleanPitchFlow(raw: any, allowOfficeDecisions: boolean): Partial<Pitch> {
   const out: Partial<Pitch> = {};
   if (raw.brief && typeof raw.brief === 'object') {
     const b = raw.brief;
@@ -24,7 +24,8 @@ export function cleanPitchFlow(raw: any): Partial<Pitch> {
     out.costs = raw.costs.slice(0, 24).flatMap((c: any): PitchCost[] => {
       if (!c || !pitchId(c.id) || seen.has(c.id) || !text(c.tool, 80) || !text(c.what, 300) || !money(c.estimate) || !['asked', 'ok', 'declined', 'spent'].includes(c.status)) return [];
       seen.add(c.id);
-      return [{ id: c.id, tool: text(c.tool, 80), what: text(c.what, 300), estimate: c.estimate, status: c.status, ...(money(c.spent) ? { spent: c.spent } : {}) }];
+      return [{ id: c.id, tool: text(c.tool, 80), what: text(c.what, 300), estimate: c.estimate, status: c.status, ...(money(c.spent) ? { spent: c.spent } : {}),
+        ...(allowOfficeDecisions && c.status === 'ok' && c.confirmation === 't3' ? { confirmation: 't3' } : {}) }];
     });
   }
   if (money(raw.budget?.session)) out.budget = { session: raw.budget.session };

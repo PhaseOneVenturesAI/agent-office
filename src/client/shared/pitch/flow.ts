@@ -1,4 +1,4 @@
-import { DEPARTMENTS, sameDepartment, pitchSpend } from '../../../shared/pitch/flow';
+import { DEPARTMENTS, sameDepartment, pitchSpend, costLabel } from '../../../shared/pitch/flow';
 import type { PitchView } from '../../../shared/protocol/pitch';
 import { pitchImageUrl } from '../../../shared/protocol/pitch';
 import { store } from '../../state';
@@ -45,7 +45,7 @@ export function pitchPanel(net: Net, initial?: string) {
     const spend = p && pitchSpend(p);
     const brief = p?.brief;
     el.replaceChildren(h('div', {}, h('h2', {}, 'Pitch room'), select, departments,
-      !mine ? h('p', {}, 'Read only · only the owner can choose or approve') : null,
+      !mine ? h('p', {}, 'Read only · only the owner can choose or respond') : null,
       lead && mine ? h('button.btn', { onclick: () => openTalk(net, lead.id) }, 'Chat with lead') : null,
       brief ? h('article.pitch-brief', {}, h('h3', {}, brief.title), h('p', {}, `Audience: ${brief.audience}`), h('p', {}, `Goal: ${brief.goal}`), h('p', {}, `Constraints: ${brief.constraints.join(' · ')}`)) : null,
       p ? h('section', { 'aria-label': 'Directions' }, h('h3', {}, 'Directions'), ...(p.directions ?? []).map(d => h('article.pitch-direction', { 'data-pitch-card': `direction-${d.id}` },
@@ -55,7 +55,9 @@ export function pitchPanel(net: Net, initial?: string) {
         h('p', {}, lead?.doing ?? ''), ...(lead?.helpers ?? []).map(w => h('p', {}, `${w.title}${w.doing ? ` · ${w.doing}` : ''}`)),
         h('p', {}, `Spent $${spend!.spent.toFixed(2)} · Reserved $${spend!.reserved.toFixed(2)} · Remaining $${spend!.remaining.toFixed(2)}`)) : null,
       p ? h('section', { 'aria-label': 'Costs' }, ...(p.costs ?? []).map(c => h('article.pitch-cost', { 'data-pitch-card': `cost-${c.id}` }, h('h3', {}, `${c.tool}: ${c.what}`),
-        h('p', {}, `$${c.estimate.toFixed(2)} · ${c.status} · Remaining $${spend!.remaining.toFixed(2)}`), c.status === 'asked' ? h('div', {},
+        h('p', {}, `$${c.estimate.toFixed(2)} · ${costLabel(c)} · Remaining $${spend!.remaining.toFixed(2)}`),
+        c.status === 'ok' && c.confirmation === 't3' ? h('small', {}, 'Waiting for your answer on the lead’s T3 question card.') : null,
+        c.status === 'asked' ? h('div', {},
           h('button.btn', { disabled: !mine || !!v?.readOnly || !p.budget || c.estimate > spend!.remaining, onclick: () => act('ok', c.id) }, 'OK'),
           h('button.btn', { disabled: !mine || !!v?.readOnly, onclick: () => act('decline', c.id) }, 'Decline'),
           c.estimate > spend!.remaining ? h('small', {}, 'Exceeds remaining session budget') : null) : null))) : null));

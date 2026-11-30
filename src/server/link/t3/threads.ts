@@ -3,7 +3,7 @@ import { T3Error } from './token.js';
 export interface Thread {
   threadId: string; projectId: string; title: string; status: string; settled: boolean; archived?: boolean; activeRunId?: string | null;
   pendingRequestCount?: number; parentThreadId?: string | null; relationshipToParent?: 'fork' | 'subagent' | null;
-  latestRunId?: string | null; itemCount: number; updatedAt: string; worktreePath?: string | null;
+  latestRunId?: string | null; itemCount: number; updatedAt: string; worktreePath?: string | null; blockedOnThreadWait?: boolean | null;
 }
 export interface Item { position: number; createdBy?: 'agent' | 'user' | 'system' | null; type: string; text: string | null; runId: string | null; messageId: string | null; status: string }
 export interface Read { recentRuns?: { runId: string; status: string }[]; thread: Thread; items: Item[]; hasMore: boolean; nextPosition: number | null }

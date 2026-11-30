@@ -101,7 +101,12 @@ try {
   await page.getByRole('button',{name:'Picked',exact:true}).waitFor();await page.waitForTimeout(200);
   assert.equal(links.at(-1).text,'Jonathan picked direction Gallery (a)');
   await page.locator('.pitch-cost').first().getByRole('button',{name:'OK',exact:true}).click();await page.waitForTimeout(300);
-  assert.equal(links.at(-1).text,'Jonathan OKs cost one (One render, up to $6) for this one call');
+  assert.equal(links.at(-1).text,'Jonathan tapped OK on cost one (One render, up to $6) in the office. Spending requires Jonathan’s approval. Ask him with a T3 question card and spend only after he approves there.');
+  const pending = page.locator('.pitch-cost').first();
+  await pending.getByText(/Asked in T3/).waitFor();
+  await pending.getByText('Waiting for your answer on the lead’s T3 question card.', { exact:true }).waitFor();
+  await pending.scrollIntoViewIfNeeded(); await shot(page,'12-cost-asked-in-t3');
+  await page.waitForFunction(() => window.__office.scene.getObjectByName('pitch-cost-one')?.userData.lines.includes('Asked in T3'));
   assert.equal(await page.locator('.pitch-cost').nth(1).getByRole('button',{name:'OK',exact:true}).isDisabled(),true);
   // Forged over-budget request still hits the real server gate.
   await page.evaluate(()=>window.__office.net.send({t:'pitch.action',project:'Plimbo',version:'v1',action:'ok',id:'two'}));await page.waitForTimeout(100);
@@ -143,6 +148,7 @@ try {
   assert.equal(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-presenter').userData.walking),false);await shot(page,'05-ready-show-desktop');
   const phone=await browser.newPage({viewport:{width:390,height:844}});await setup(phone,'owner',true);
   assert.equal(await phone.locator('.pitch-direction').count(),3);assert.equal(await phone.locator('.pitch-cost').count(),2);assert.equal(await phone.locator('.pitch-list li').count(),2);
+  await phone.locator('.pitch-cost').first().getByText(/Asked in T3/).waitFor();
   assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await shot(phone,'06-lite-phone');
   await phone.locator('.pitch-progress').scrollIntoViewIfNeeded();await shot(phone,'07-lite-progress-phone');
   await phone.locator('.pitch-cost').nth(1).getByRole('button',{name:'Decline',exact:true}).click();await phone.waitForTimeout(300);assert.equal(links.at(-1).text,'Jonathan declines cost two');

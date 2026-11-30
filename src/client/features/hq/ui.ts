@@ -1,5 +1,5 @@
 import './ui.css';
-import { projectElement } from '../../shared/hq/needs';
+import { portfolioElement, projectElement } from '../../shared/hq/needs';
 import { departmentLabel } from './labels';
 import type { HQView } from '../../../shared/protocol/hq';
 import { h, openModal } from '../../ui/dom';
@@ -10,7 +10,7 @@ export function openHQBoard(view: HQView, project?: string, onPitch?: (projectIn
   if (view.mine && !project && actions) body.append(actions());
   for (const p of projects) {
     const section = h('section', {}, h('h3', {}, p.title ?? p.name));
-    if (p.hasMainLead) section.append(h('p', {}, 'CEO'));
+    section.append(portfolioElement(p, view.leads));
     for (const d of p.departmentLeads) section.append(h('p', {}, departmentLabel(d)));
     for (const lead of view.leads?.filter(l => l.mac && l.project === p.name) ?? []) if (onTalk) section.append(h('button.btn', { onclick: () => onTalk(lead.id) }, `Talk to ${lead.title}`));
     section.append(h('h4', {}, `${p.title ?? p.name} tasks`), projectElement(p));

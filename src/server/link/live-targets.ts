@@ -10,8 +10,8 @@ import type { Activity } from './activity.js';
 /** App identities use sessions; T3 activity uses registered folders and verified worktrees. */
 export function activityTarget(config: MacConfig, event: Activity, isAlive?: (pid: number) => boolean): TalkTarget | undefined {
   try {
-    const entries = macEntries(projectRegistry(config));
-    const t3 = t3ActivityTarget(config.home, entries, event);
+    const registry = projectRegistry(config), entries = macEntries(registry);
+    const t3 = t3ActivityTarget(config.home, entries, event, registry.cofounder);
     if (t3) return t3;
     const targets: TalkTarget[] = [{ cofounder: true }, ...entries.filter(e => e.transport !== 't3').flatMap(e => [
       ...(e.project.hasMainLead ? [{ project: e.project.name }] : []),
