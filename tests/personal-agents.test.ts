@@ -109,6 +109,84 @@ test('missing and malformed legacy files leave startup and a repaired migration 
   assert.equal(new OwnerAppearance(dir).color('alice'), '#0f7a6b');
   assert.equal(statSync(migrated).mode & 0o777, 0o600);
 });
+test('repairs fallback colours already saved before the first-valid-row import', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), saved = path.join(dir, 'owner-appearance.json');
+  // d1f9065 used the first row, even when it had no saved colour, but retained every held-message link.
+  const previousLeads = { 'early-room': 'plimbo', 'later-room': 'agent-office', 'third-room': 'plimbo' };
+  writeFileSync(saved, JSON.stringify({
+    alice: { color: defaultOwnerColor('alice'), previousLeads },
+    bob: { color: defaultOwnerColor('bob'), source: 'default', previousLeads: {} },
+  }));
+  const rows = JSON.stringify([
+    { id: 'early-room', floorId: 'plimbo', owner: 'alice', ownerColor: 'invalid' },
+    { id: 'later-room', floorId: 'agent-office', owner: 'alice', ownerColor: '#1f8a7a' },
+    { id: 'third-room', floorId: 'plimbo', owner: 'alice', ownerColor: '#1e40c8' },
+    { owner: 'bob', ownerColor: '#b8327a' },
+  ]);
+  writeFileSync(legacy, rows);
+
+  const firstBoot = new OwnerAppearance(dir);
+  assert.equal(firstBoot.color('alice'), '#0f7a6b');
+  assert.equal(firstBoot.color('bob'), '#b8327a');
+  assert.deepEqual(firstBoot.messageLeads('alice', 'plimbo'), ['cubby:early-room', 'cubby:third-room']);
+  assert.equal(firstBoot.messageFloor('cubby:later-room', 'alice'), 'agent-office');
+  const repaired = readFileSync(saved, 'utf8');
+  assert.deepEqual(JSON.parse(repaired), {
+    alice: { color: '#0f7a6b', source: 'legacy', previousLeads },
+    bob: { color: '#b8327a', source: 'legacy', previousLeads: {} },
+  });
+  const persisted = statSync(saved);
+  assert.equal(persisted.mode & 0o777, 0o600);
+  assert.equal(new OwnerAppearance(dir).color('alice'), '#0f7a6b');
+  assert.equal(statSync(saved).ino, persisted.ino, 'a second startup leaves the atomic file in place');
+  assert.equal(readFileSync(saved, 'utf8'), repaired);
+  assert.equal(readFileSync(legacy, 'utf8'), rows);
+});
+test('preserves a chosen colour even when it matches the account default', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), saved = path.join(dir, 'owner-appearance.json');
+  const chosen = { color: defaultOwnerColor('alice'), source: 'chosen', previousLeads: {} };
+  const oldSavedSwatch = defaultOwnerColor('bob');
+  writeFileSync(saved, JSON.stringify({ alice: chosen, bob: { color: oldSavedSwatch, previousLeads: {} } }));
+  writeFileSync(legacy, JSON.stringify([
+    { owner: 'alice' },
+    { owner: 'alice', ownerColor: '#0f7a6b' },
+    { owner: 'bob', ownerColor: oldSavedSwatch },
+    { owner: 'bob', ownerColor: '#0f7a6b' },
+  ]));
+
+  const appearance = new OwnerAppearance(dir);
+  assert.equal(appearance.color('alice'), chosen.color);
+  assert.equal(appearance.color('bob'), oldSavedSwatch, 'a valid first swatch explains a pre-source default');
+  const persisted = JSON.parse(readFileSync(saved, 'utf8'));
+  assert.deepEqual(persisted.alice, chosen);
+  assert.equal(persisted.bob.source, 'legacy');
+});
+test('starts with an existing appearance file when the legacy file is missing or malformed', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), saved = path.join(dir, 'owner-appearance.json');
+  const color = defaultOwnerColor('alice');
+  const old = JSON.stringify({ alice: { color, previousLeads: { 'old-room': 'plimbo' } } });
+  writeFileSync(saved, old);
+  const inode = statSync(saved).ino;
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.equal(new OwnerAppearance(dir).color('alice'), color);
+  assert.equal(warn.mock.callCount(), 0);
+
+  const malformed = '[{"interrupted":';
+  writeFileSync(legacy, malformed);
+  const secondBoot = new OwnerAppearance(dir);
+  assert.equal(secondBoot.color('alice'), color);
+  assert.equal(secondBoot.messageFloor('cubby:old-room', 'alice'), 'plimbo');
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(statSync(saved).ino, inode);
+  assert.equal(readFileSync(saved, 'utf8'), old);
+  assert.equal(readFileSync(legacy, 'utf8'), malformed);
+});
 test('snapshot keeps bounded role metadata without forwarding arbitrary fields', () => {
   const agent = { id: 'marketing', tool: 'Claude', role: 'lead', department: 'Marketing', harnessRole: 'lead', leadTitle: 'Marketing lead', status: 'working', secret: 'no' };
   const result = snapshot({ agents: [agent], observedAt: 100, floorId: 'f' }, 100)!;
