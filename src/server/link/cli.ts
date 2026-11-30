@@ -73,7 +73,7 @@ export async function linkCommand(args: string[], home = os.homedir(), write = c
     t3Live.start();
     talks.activity.on('activity', live.activity);
     refresh = startNeedsRefresh(home, log);
-    const code = await reconnect(origin, stop.signal, log, async () => connection(origin, token!, name, await cachedAccess(origin, home), connector!, stop.signal));
+    const code = await reconnect(origin, stop.signal, log, async () => connection(origin, token!, name, await cachedAccess(origin, home), connector!, stop.signal, () => log(`Connected to ${origin}`)));
     if (code === 78) forgetToken(home, origin, token!);
     return code;
   } catch (e) {

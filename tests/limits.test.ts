@@ -1,12 +1,12 @@
 // The providers' plan limits: the Claude, Codex and Kimi readers and the hub that bundles them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { claudeLimits } from '../src/server/limits/claude.js';
 import { codexLimits, parseCodexLimits } from '../src/server/limits/codex.js';
-import { kimiLimits, parseKimiLimits } from '../src/server/limits/kimi.js';
+import { credentialsFile, kimiLimits, parseKimiLimits } from '../src/server/limits/kimi.js';
 import { LimitsHub } from '../src/server/limits/hub.js';
 
 function tempDir(t: { after(fn: () => void): void }): string {
@@ -210,4 +210,19 @@ test('the hub offers only providers that can genuinely report numbers', (t) => {
   const keyOnly = new LimitsHub({ ...sources, envFor: () => ({ CODEX_HOME: path.join(dir, 'none'), KIMI_CODE_HOME: path.join(dir, 'none'), KIMI_API_KEY: 'sk-test' }) });
   assert.deepEqual(Object.keys(keyOnly.state), ['claude', 'kimi']);
   keyOnly.close();
+});
+
+test('Kimi credentials: kimi-code.json first, else the newest environment-keyed file', (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'kimi-creds-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, 'credentials');
+  mkdirSync(dir);
+  assert.equal(credentialsFile(home), undefined);
+  writeFileSync(path.join(dir, 'kimi-code-env-old.json'), '{}');
+  writeFileSync(path.join(dir, 'kimi-code-env-0e4f99c69cc27850.json'), '{}');
+  writeFileSync(path.join(dir, 'other.json'), '{}');
+  utimesSync(path.join(dir, 'kimi-code-env-old.json'), new Date(1000), new Date(1000));
+  assert.equal(credentialsFile(home), path.join(dir, 'kimi-code-env-0e4f99c69cc27850.json'));
+  writeFileSync(path.join(dir, 'kimi-code.json'), '{}');
+  assert.equal(credentialsFile(home), path.join(dir, 'kimi-code.json'));
 });

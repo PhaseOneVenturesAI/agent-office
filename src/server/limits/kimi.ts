@@ -4,7 +4,7 @@
 // costs nothing. The token is never refreshed here — refreshing rotates it, and the CLI's own
 // copy would be left stale — so an expired one is a failed read until the CLI runs again.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { PlanLimits, PlanWindow } from '../../shared/protocol.js';
 import { defaultKimiHome } from '../signin-flows.js';
@@ -38,7 +38,7 @@ async function read(env: Record<string, string>): Promise<PlanLimits | null> {
 function storedToken(home: string): string | 'expired' | undefined {
   let saved: any;
   try {
-    saved = JSON.parse(readFileSync(path.join(home, 'credentials', 'kimi-code.json'), 'utf8'));
+    saved = JSON.parse(readFileSync(credentialsFile(home) ?? '', 'utf8'));
   } catch {
     return undefined;
   }
@@ -46,6 +46,21 @@ function storedToken(home: string): string | 'expired' | undefined {
   // expires_at is Unix seconds (older files may say 0, meaning unknown: take the token as it is).
   if (typeof saved.expires_at === 'number' && saved.expires_at > 0 && saved.expires_at * 1000 <= Date.now()) return 'expired';
   return saved.access_token;
+}
+
+/**
+ * The CLI's credentials file: `kimi-code.json`, or, from CLIs that key it by environment,
+ * the newest `kimi-code-env-<id>.json`.
+ */
+export function credentialsFile(home: string): string | undefined {
+  const dir = path.join(home, 'credentials');
+  try {
+    const files = readdirSync(dir).filter(f => f === 'kimi-code.json' || /^kimi-code-env-[\w-]{1,64}\.json$/.test(f));
+    if (files.includes('kimi-code.json')) return path.join(dir, 'kimi-code.json');
+    return files.map(f => path.join(dir, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+  } catch {
+    return undefined;
+  }
 }
 
 /** The account endpoint the CLI would use: KIMI_CODE_BASE_URL, else by its region marker. */
