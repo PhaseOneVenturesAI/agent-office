@@ -2,14 +2,14 @@ import { studioFeedback } from './reviews.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Ctx } from '../office/context.js';
 import type { Client } from '../office/client.js';
 import type { FloorDef } from '../building.js';
-import type { DraftsState, Launched } from '../../shared/protocol/drafts.js';
-import { EMPTY_BOARDS, NEW_BADGE_MS } from '../../shared/protocol/drafts.js';
+import { EMPTY_BOARDS, NEW_BADGE_MS, STUDIO_DESK_LIMIT, STUDIO_KICKOFF_MS, type DraftBoards, type DraftsState, type Launched } from '../../shared/protocol/drafts.js';
 import { cleanProjectCommand, cleanProjectResult, type ProjectCommand, type ProjectResult, type StudioClientMsg } from '../../shared/protocol/studio.js';
 import { privateJSON } from './talk.js';
-import { leadIdentity, leadsFor } from './leads.js';
+import { leadIdentity } from './leads.js';
 import { DraftImages } from '../drafts/design-images.js';
 import { cleanDraftBoards } from '../drafts/boards.js';
 import type { MacProject } from './wire.js';
@@ -19,13 +19,13 @@ interface Pending { owner: string; node: string; frame: ProjectCommand; at: numb
 export class HQStudio {
   private records = new Map<string, StudioRecord>();
   private launched = new Map<string, Launched>();
-  private boards = new Map<string, MacProject>();
+  private boards = new Map<string, DraftBoards>();
   private images = new Map<string, DraftImages>();
   private pending = new Map<string, Pending>();
   private rate = new Map<string, number[]>();
   private opening = new Map<string, Promise<FloorDef>>();
   private file: string;
-  constructor(private ctx: Ctx) {
+  constructor(private ctx: Ctx, private pause = delay) {
     this.file = path.join(ctx.cfg.dataDir, 'studio.json');
     if (existsSync(this.file)) {
       const saved = JSON.parse(readFileSync(this.file, 'utf8'));
@@ -59,13 +59,15 @@ export class HQStudio {
     if (!this.enabled(owner) || !this.ctx.openFloor) return;
     for (const row of rows) {
       const id = this.key(owner, row.project.name);
-      this.boards.set(id, row);
       if (row.project.localState === 'draft') {
         try { this.draft(owner, row.project.name); } catch { /* Floor capacity or disk failure: keep the snapshot; an explicit request reports the error. */ }
       }
-      if (row.draft && row.project.localState === 'draft' && !this.records.get(id)?.publicId) {
+      // The harness can report "present" before the owner finishes watching kickoff.
+      // Keep the draft board and its image bytes until the Studio floor is retired.
+      if (row.draft && this.owns(id, owner)) {
+        this.boards.set(id, row.draft);
         const images = this.images.get(id) ?? new DraftImages(); images.boards(row.draft); this.images.set(id, images);
-      } else this.images.delete(id);
+      }
     }
   }
   acceptImage(owner: string, project: string, frame: any) {
@@ -82,8 +84,14 @@ export class HQStudio {
       state.here = { ...state.here, online: !!row?.project.hasMainLead, boards: row?.draft ?? state.here.boards };
     }
     if (!floor || !this.owns(floor, owner)) return state;
-    const r = this.records.get(floor)!, row = this.ctx.hq.mac?.freshest(owner!)?.live.projects.find(p => p.project.name === r.name);
-    return { enabled: true, studio: true, canStart: true, canKickoff: !!row, here: { id: r.id, name: r.name, createdAt: r.createdAt, studio: true, leadName: 'Studio lead', online: !!row, boards: row?.draft ?? this.boards.get(floor)?.draft ?? EMPTY_BOARDS, ownerColor: this.ctx.ownerAppearance.color(owner!) } };
+    const r = this.records.get(floor)!, mac = this.ctx.hq.mac, fresh = mac?.freshest(r.owner);
+    const row = fresh?.live.projects.find(p => p.project.name === r.name);
+    const designers = new Set(row?.agents.filter(a => a.harnessRole === 'designer').map(a => a.id));
+    if (row && mac && fresh) {
+      const targets = [{ project: r.name }, ...row.project.departmentLeads.map((_, department) => ({ project: r.name, department }))];
+      for (const target of targets) for (const helper of mac.work.get(fresh.record.nodeId, target)?.helpers ?? []) designers.add(helper.id);
+    }
+    return { enabled: true, studio: true, canStart: true, canKickoff: !!row, here: { id: r.id, name: r.name, createdAt: r.createdAt, studio: true, leadName: 'Studio lead', online: !!row, boards: row?.draft ?? this.boards.get(floor) ?? EMPTY_BOARDS, ownerColor: this.ctx.ownerAppearance.color(r.owner), designers: Math.min(STUDIO_DESK_LIMIT, designers.size) } };
   }
   submit(c: Client, raw: StudioClientMsg) {
     if (c.out || !this.enabled(c.accountId)) throw Error('Only the HQ owner signed in through Cloudflare can use Studio');
@@ -126,18 +134,29 @@ export class HQStudio {
     const def = existing ?? await this.ctx.building.add(repo, this.ctx.hq.ownerName, () => this.ctx.floorsChanged(), owner);
     if (typeof def === 'string') throw Error(`Project is ready on your Mac. ${def}`);
     const floor = this.ctx.floors.get(def.id) ?? this.ctx.openFloor(def); if (!floor) throw Error('Repository cloned but its floor could not open');
-    const id = this.key(owner, name), record = this.records.get(id), board = cleanDraftBoards(this.boards.get(id)?.draft);
-    if (!this.launched.has(def.id)) {
-      this.launched.set(def.id, { name, repo, at: Date.now(), brand: board.brand, screens: board.screens.filter(s => s.status === 'approved').map(s => s.title) }); this.save();
-      this.ctx.broadcast({ t: 'drafts.kicked', floorId: def.id, name, by: this.ctx.hq.ownerName });
-      this.ctx.toFloor(floor, { t: 'gong', why: 'merged', by: this.ctx.hq.ownerName });
+    const id = this.key(owner, name), record = this.records.get(id), board = cleanDraftBoards(this.boards.get(id));
+    const first = !this.launched.has(def.id), by = this.ctx.hq.ownerName;
+    const studio = record?.publicId ? undefined : record;
+    const onStudio = (c: Client) => !c.out && c.accountId === owner && c.peer.floor === id;
+    if (studio) {
+      const viewers = [...this.ctx.clients.values()].filter(c => onStudio(c) && !c.peer.lite);
+      for (const c of viewers) this.ctx.sendTo(c, { t: 'drafts.kicked', floorId: id, name, by });
+      if (viewers.length) await this.pause(STUDIO_KICKOFF_MS);
     }
-    if (record && !record.publicId) {
+    if (first) {
+      this.launched.set(def.id, { name, repo, at: Date.now(), brand: board.brand, screens: board.screens.filter(s => s.status === 'approved').map(s => s.title) }); this.save();
+    }
+    let moved = false;
+    if (studio) {
       this.ctx.hq.mac?.talk.promote(owner, `project:${name}:ceo`, `project:${repo.toLowerCase()}:ceo`);
-      record.publicId = def.id; this.save();
-      for (const c of this.ctx.clients.values()) if (c.peer.floor === id && c.accountId === owner) this.ctx.goToFloor(c, floor);
+      for (const c of this.ctx.clients.values()) if (onStudio(c)) { this.ctx.goToFloor(c, floor); moved = true; }
+      studio.publicId = def.id; this.save();
+    }
+    if (first) this.ctx.broadcast({ t: 'drafts.kicked', floorId: def.id, name, by });
+    if (first || moved) this.ctx.toFloor(floor, { t: 'gong', why: 'merged', by });
+    if (studio) {
       const draft = this.ctx.floors.get(id); if (draft) { await draft.shutdown(); this.ctx.floors.delete(id); }
-      this.ctx.building.remove(id, this.ctx.hq.ownerName); this.images.delete(id);
+      this.ctx.building.remove(id, by); this.images.delete(id); this.boards.delete(id);
     }
     this.ctx.floorsChanged(); return def;
   }

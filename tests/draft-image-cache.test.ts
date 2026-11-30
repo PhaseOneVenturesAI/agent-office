@@ -56,7 +56,13 @@ test('draft removal, kickoff, floor entry and card removal close decoded images'
   globalThis.createImageBitmap = (async () => ({ width: meta.width, height: meta.height, close() { closed++; } })) as any;
   t.after(() => { globalThis.createImageBitmap = previous; syncDraftImages(); });
   const store = new Store([drafts]);
-  const show = () => store.apply({ t: 'drafts', state: { enabled: true, canStart: true, here } });
+  const show = (draft = here) => store.apply({ t: 'drafts', state: { enabled: true, canStart: true, here: draft } });
+  const load = async () => {
+    const loaded = new Promise<void>(resolve => { const off = onDraftImage(() => { off(); resolve(); }); });
+    assert.equal(draftImage('floor', meta), undefined);
+    await loaded;
+    assert.ok(draftImage('floor', meta));
+  };
   const departures = [
     () => store.apply({ t: 'drafts', state: { enabled: true, canStart: true } }),
     () => store.apply({ t: 'drafts.kicked', floorId: 'floor', name: 'Draft', by: 'Owner' }),
@@ -65,9 +71,16 @@ test('draft removal, kickoff, floor entry and card removal close decoded images'
   ];
   for (const [i, depart] of departures.entries()) {
     show();
-    const loaded = new Promise<void>(resolve => { const off = onDraftImage(() => { off(); resolve(); }); });
-    assert.equal(draftImage('floor', meta), undefined); await loaded;
-    assert.ok(draftImage('floor', meta));
+    await load();
     depart(); assert.equal(closed, i + 1); assert.equal(draftImage('floor', meta), null);
   }
+  show({ ...here, studio: true });
+  await load();
+  const kickoff = departures[1], floorEntry = departures[2];
+  kickoff();
+  assert.equal(closed, departures.length);
+  assert.ok(draftImage('floor', meta), 'Studio keeps the board image during the kickoff animation');
+  floorEntry();
+  assert.equal(closed, departures.length + 1);
+  assert.equal(draftImage('floor', meta), null);
 });

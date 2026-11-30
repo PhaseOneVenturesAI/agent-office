@@ -1,4 +1,5 @@
 import type { T3Client } from './client.js';
+import { t3Id } from './registry.js';
 import { T3Error } from './token.js';
 export interface Thread {
   threadId: string; projectId: string; title: string; status: string; settled: boolean; archived?: boolean; activeRunId?: string | null;
@@ -7,6 +8,11 @@ export interface Thread {
 }
 export interface Item { position: number; createdBy?: 'agent' | 'user' | 'system' | null; type: string; text: string | null; runId: string | null; messageId: string | null; status: string }
 export interface Read { recentRuns?: { runId: string; status: string }[]; thread: Thread; items: Item[]; hasMore: boolean; nextPosition: number | null }
+export async function sendThread(client: T3Client, threadId: string, message: string, clientRequestId: string, mode: 'auto' | 'queue' = 'auto') {
+  const result = await client.call<{ runId: string }>('t3_thread_send', { threadId, message, mode, clientRequestId });
+  if (!t3Id(result.runId)) throw new T3Error('T3 returned an invalid run id');
+  return result.runId;
+}
 export async function listThreads(client: T3Client): Promise<Thread[]> {
   const threads: Thread[] = []; let cursor: number | undefined;
   for (let page = 0; page < 100; page++) {

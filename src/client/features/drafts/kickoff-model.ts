@@ -1,5 +1,5 @@
 // Studio Open floor timing, its table hint, and the Design book and New badge left behind.
-import type { DraftsState, Launched } from '../../../shared/protocol/drafts';
+import { STUDIO_KICKOFF_MS, type DraftsState, type Launched } from '../../../shared/protocol/drafts';
 import type { FloorInfo } from '../../../shared/protocol/floors';
 import { FLOOR } from '../../../shared/layout';
 import { DIM, PODS, clip, type Pod } from './model';
@@ -28,7 +28,7 @@ export const ROW_RAMP_MS = 650;
 export const COVER_MS = 1300;
 export const COVER_STAGGER_MS = 150;
 /** The draft's panels (the boards, the brand wall, the table's lamp) fade over this, then the floor's itself again. */
-export const PANELS_FADE = { from: 3000, to: 3800 } as const;
+export const PANELS_FADE = { from: 3000, to: STUDIO_KICKOFF_MS } as const;
 export const LEAVE_MS = PANELS_FADE.to;
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 

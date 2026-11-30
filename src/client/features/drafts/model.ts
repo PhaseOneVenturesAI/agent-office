@@ -38,6 +38,10 @@ export const PODS: readonly Pod[] = (() => {
 /** The studio table, where the whiteboard stands on an open floor; the lamp hangs over it. */
 export const STUDIO = { x: WHITEBOARD.x, z: WHITEBOARD.z, width: 2.6, depth: 1.3, height: 0.78, lampY: 3.1 } as const;
 
+/** Uncover the desk pods nearest the Studio table first. */
+export const STUDIO_PODS = [...PODS].sort((a, b) =>
+  Math.hypot(a.x - STUDIO.x, a.z - STUDIO.z) - Math.hypot(b.x - STUDIO.x, b.z - STUDIO.z));
+
 /** Where the lead waits: just outside the elevator's doors to greet you, then by the studio table. */
 export const LEAD_SPOTS = {
   greet: { x: ELEVATOR.x + 1.3, z: ELEVATOR_FRONT + 3.3, rotY: Math.PI - 0.3 },

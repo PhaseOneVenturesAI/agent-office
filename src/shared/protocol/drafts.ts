@@ -2,6 +2,9 @@ import type { OwnerColor } from '../personal-agents/appearance.js';
 
 // Draft floors are private to their owners. Their lead and helpers work through the Mac link.
 
+export const STUDIO_KICKOFF_MS = 3800;
+export const STUDIO_DESK_LIMIT = 2;
+
 /**
  * The owner's note on a card, authorized by the HQ owner's account and saved on the owner's
  * computer next to draft.json (`.agent-office/feedback.json`). The office only shows what the computer reports.
@@ -61,6 +64,8 @@ export interface DraftView {
   name: string;
   createdAt: number;
   ownerColor?: OwnerColor;
+  /** Live helpers uncover desk pods while the project is in Studio. */
+  designers?: number;
   leadName?: string;
   /** Whether the owner's computer is connected right now. */
   online: boolean;
@@ -101,7 +106,7 @@ export type DraftsClientMsg =
 
 export type DraftsServerMsg =
   | { t: 'drafts'; state: DraftsState }
-  /** A draft was kicked off and is open to everyone now (sent to everyone in the building). */
+  /** The kickoff animation on the owner's Studio or the announcement of its public floor. */
   | { t: 'drafts.kicked'; floorId: string; name: string; by: string };
 
 /** How long a kicked-off floor wears its "New" badge in the elevator. */

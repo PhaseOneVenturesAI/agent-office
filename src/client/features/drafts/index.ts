@@ -20,7 +20,7 @@ import { wireDesignBook } from './design';
 import { wireKickoff } from './kickoff';
 import { KICKOFF_KEY, kickoffOffer } from './kickoff-model';
 import { LoftLights } from './loft-lights';
-import { DIM, LEAD_SPOTS, PODS, STUDIO, greeting, leadName, walkedPast } from './model';
+import { DIM, LEAD_SPOTS, PODS, STUDIO, STUDIO_PODS, greeting, leadName, walkedPast } from './model';
 import { DraftScene } from './world';
 
 // The kinds of thing you can use that this adds (see InteractKinds in world/types.ts).
@@ -61,7 +61,7 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
   let dim = 1;
   /** The draft that's up. */
   let shownFor = '';
-  let kiosks: { visible: boolean }[] = [];
+  let hiddenMarkers: { visible: boolean }[] = [];
 
   /** The draft on the floor you're on, until it's kicked off (the office may still say it's one for a moment). */
   const here = () => {
@@ -80,7 +80,7 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       up = undefined;
       for (const fn of undo.reverse()) fn();
       undo = [];
-      kiosks = [];
+      hiddenMarkers = [];
       return;
     }
     const h = here()!;
@@ -108,6 +108,7 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       for (const desk of pod.desks) {
         const view = office.desks.get(desk.id);
         if (!view) continue;
+        hiddenMarkers.push(view.vacancy);
         for (const object of [view.group, view.vacancy]) {
           const was = object.visible;
           object.visible = false;
@@ -124,7 +125,7 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       for (const v of [a.view.vacancy, a.view.group]) {
         const was = v.visible;
         undo.push(() => void (v.visible = was));
-        kiosks.push(v);
+        hiddenMarkers.push(v);
       }
     }
   }
@@ -132,6 +133,16 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
   function sync() {
     const draft = here();
     if (!draft) return;
+    if (shown) {
+      const open = new Set(STUDIO_PODS.slice(0, draft.designers ?? 0));
+      for (const pod of PODS) {
+        scene.covers.get(pod.id)!.visible = !open.has(pod);
+        for (const desk of pod.desks) {
+          const view = office.desks.get(desk.id);
+          if (view) view.group.visible = open.has(pod);
+        }
+      }
+    }
     scene.setLead(draft.ownerColor ?? defaultOwnerColor(store.me.account?.name ?? ''),
       store.me.account?.name ?? 'Owner', draft.name);
     scene.boards.sync(draft.boards, draft.id);
@@ -215,7 +226,7 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       if (on) sync();
     }
     if (!shown) return;
-    for (const v of kiosks) v.visible = false;
+    for (const v of hiddenMarkers) v.visible = false;
     if (!kick.changing()) moveLead(f.dt, f.t);
   });
   // After the sky (and the lamps indoors) have set the lights for this frame: turned down on a draft,

@@ -4,7 +4,20 @@ import path from 'node:path';
 import type { MacConfig } from '../hq/local/config.js';
 import { canonical, jsonFile } from '../cubbies/local/io.js';
 import { processOfficeRequests } from './harness-requests.js';
-export interface LinkProject { transport?: 't3'; t3ProjectId?: string; t3ThreadId?: string; name: string; path: string; url?: string; localState: 'draft' | 'present'; leadSessionId?: string; office?: 'draft' }
+export interface LinkProject {
+  transport?: 't3';
+  t3ProjectId?: string;
+  t3ThreadId?: string;
+  name: string;
+  path: string;
+  url?: string;
+  localState: 'draft' | 'present';
+  leadSessionId?: string;
+  office?: 'draft';
+  newRequestId?: string;
+  studioPromptPending?: true;
+  openRequestId?: string;
+}
 export interface OfficeRequest { schema: 1; kind: 'new-project' | 'kicked-off' | 'add-project'; id: string; createdAt: string; project: string; folder: string; repoUrl: string | null; leadSessionId: string | null; source: 'office-link' }
 export const linkRegistryFile = (home: string) => path.join(home, '.agent-office/link/projects.json');
 export const requestsDir = (home: string) => path.join(home, 'Library/Application Support/AgentHarness/office-requests');
