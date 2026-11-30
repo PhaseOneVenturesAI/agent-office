@@ -194,6 +194,8 @@ Use the elevator or the `/lite` floor picker to reach the work shortcuts on a re
 
 At startup, the office imports saved account colours from `cubbies.json` into `owner-appearance.json` in the server data directory. The new file is private and keyed by account. The old file stays in place. Accounts without a saved colour use their stable default.
 
+The import uses each account’s first valid saved colour. If the old file contains invalid JSON or an invalid record list, startup continues with default colours and logs a warning. Restore a readable `cubbies.json` and restart to retry the import.
+
 Held messages from retired rooms follow the linked main lead on their original floor. They stay waiting while the project is unlinked or its Mac is offline, subject to the normal expiry.
 
 ## Live helpers, tasks and needs

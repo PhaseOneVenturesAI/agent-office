@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, statSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
@@ -72,6 +72,42 @@ test('saved account colours migrate once and survive an Office restart', t => {
   writeFileSync(legacy, 'unreadable after migration');
   assert.equal(new OwnerAppearance(dir).color('jonathan'), '#1e40c8');
   assert.deepEqual(new OwnerAppearance(dir).messageLeads('jonathan', 'f1'), ['cubby:c1']);
+});
+test('damaged legacy cubby rows keep the first valid owner colour and the usable held-message links', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json');
+  const raw = JSON.stringify([
+    null, 42, { owner: {} },
+    { id: 'c0', floorId: 'f0', owner: 'alice', ownerColor: { toString: false } },
+    { id: 'c1', floorId: 'f1', owner: 'alice', ownerColor: '#1f8a7a' },
+    { id: 'c2', floorId: 'f2', owner: 'alice', ownerColor: '#1e40c8' },
+  ]);
+  writeFileSync(legacy, raw);
+  const appearance = new OwnerAppearance(dir);
+  assert.equal(appearance.color('alice'), '#0f7a6b');
+  assert.equal(appearance.messageFloor('cubby:c0', 'alice'), 'f0');
+  assert.equal(appearance.messageFloor('cubby:c1', 'alice'), 'f1');
+  assert.equal(readFileSync(legacy, 'utf8'), raw);
+  assert.equal(new OwnerAppearance(dir).color('alice'), '#0f7a6b');
+});
+test('missing and malformed legacy files leave startup and a repaired migration available', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), migrated = path.join(dir, 'owner-appearance.json');
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.equal(new OwnerAppearance(dir).color('alice'), defaultOwnerColor('alice'));
+  assert.equal(warn.mock.callCount(), 0);
+  for (const broken of ['[{"interrupted":', '{"unexpected":true}']) {
+    writeFileSync(legacy, broken);
+    assert.equal(new OwnerAppearance(dir).color('alice'), defaultOwnerColor('alice'));
+    assert.equal(existsSync(migrated), false);
+    assert.equal(readFileSync(legacy, 'utf8'), broken);
+  }
+  assert.equal(warn.mock.callCount(), 2);
+  writeFileSync(legacy, JSON.stringify([{ owner: 'alice', ownerColor: '#1f8a7a' }]));
+  assert.equal(new OwnerAppearance(dir).color('alice'), '#0f7a6b');
+  assert.equal(statSync(migrated).mode & 0o777, 0o600);
 });
 test('snapshot keeps bounded role metadata without forwarding arbitrary fields', () => {
   const agent = { id: 'marketing', tool: 'Claude', role: 'lead', department: 'Marketing', harnessRole: 'lead', leadTitle: 'Marketing lead', status: 'working', secret: 'no' };

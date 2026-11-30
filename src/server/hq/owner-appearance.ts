@@ -10,6 +10,14 @@ interface OwnerAppearanceRow {
 }
 const key = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value);
 
+function legacyRows(file: string) {
+  let rows: unknown;
+  try { rows = JSON.parse(readFileSync(file, 'utf8')); }
+  catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+  if (Array.isArray(rows) && rows.length <= 1536) return rows;
+  console.warn('agent-office: invalid cubbies.json. Restore the legacy file to retry importing owner colours on restart.');
+}
+
 export class OwnerAppearance {
   private accounts = new Map<string, OwnerAppearanceRow>();
 
@@ -28,16 +36,21 @@ export class OwnerAppearance {
 
     const legacy = path.join(dir, 'cubbies.json');
     if (!existsSync(legacy)) return;
-    const rows: unknown = JSON.parse(readFileSync(legacy, 'utf8'));
-    if (!Array.isArray(rows) || rows.length > 1536) throw Error('Invalid legacy owner appearance');
+    const rows = legacyRows(legacy);
+    if (!rows) return;
+    const imported = new Map<string, { color?: OwnerColor; previousLeads: Record<string, string> }>();
     for (const row of rows) {
       if (!row || !key(row.owner)) continue;
-      let account = this.accounts.get(row.owner);
+      let account = imported.get(row.owner);
       if (!account) {
-        account = { color: savedOwnerColor(row.ownerColor) ?? defaultOwnerColor(row.owner), previousLeads: Object.create(null) };
-        this.accounts.set(row.owner, account);
+        account = { previousLeads: Object.create(null) };
+        imported.set(row.owner, account);
       }
+      account.color ??= savedOwnerColor(row.ownerColor);
       if (key(row.id) && key(row.floorId) && !Object.hasOwn(account.previousLeads, row.id)) account.previousLeads[row.id] = row.floorId;
+    }
+    for (const [owner, row] of imported) {
+      this.accounts.set(owner, { color: row.color ?? defaultOwnerColor(owner), previousLeads: row.previousLeads });
     }
     privateJSON(file, Object.fromEntries(this.accounts));
   }
