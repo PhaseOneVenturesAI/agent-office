@@ -1,4 +1,5 @@
 import type { HQLead } from '../../../shared/protocol/hq';
+import { leadRecoveryHint } from '../../../shared/protocol/lead-talk';
 import type { Net } from '../../net';
 import { store } from '../../state';
 import { h, openModal } from '../../ui/dom';
@@ -27,9 +28,14 @@ export function openTalk(net: Net, id: string, extra?: { el: HTMLElement; close(
     status.textContent = lead ? `${lead.role} · ${leadStatus(lead)}` : '';
     const lines = view?.mine ? lead?.conversation ?? [] : [];
     log.hidden = !view?.mine;
-    log.replaceChildren(...lines.map(l => h('article.talk-line', { class: l.role }, h('b', {}, l.role === 'assistant' ? lead!.title : l.from ?? 'You'),
-      h('p', {}, l.text), h('small', {}, `${new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${l.state === 'working' ? 'working…' : l.state === 'failed' ? `failed: ${l.error ?? 'Could not deliver'}` : l.state}`),
-      l.state === 'failed' ? h('p', {}, 'Open in the Claude app') : null)));
+    log.replaceChildren(...lines.map(l => {
+      const state = l.state === 'working' ? l.error ?? 'working…' : l.state === 'failed' ? `failed: ${l.error ?? 'Could not deliver'}` : l.state;
+      const hint = leadRecoveryHint(l.path, l.transport ?? lead?.leadStatus?.transport);
+      const showHint = l.state === 'failed' && !l.error?.toLowerCase().endsWith(hint.toLowerCase());
+      return h('article.talk-line', { class: l.role }, h('b', {}, l.role === 'assistant' ? lead!.title : l.from ?? 'You'),
+        h('p', {}, l.text), h('small', {}, `${new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${state}`),
+        showHint ? h('p', {}, hint) : null);
+    }));
     log.scrollTop = log.scrollHeight;
     const can = !!lead && !!view && (view.mine || view.manager);
     form.hidden = !can; text.disabled = send.disabled = !can || !!(view?.mine && lines.some(l => l.role === 'user' && !['failed', 'replied'].includes(l.state)));

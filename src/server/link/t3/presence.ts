@@ -5,14 +5,16 @@ import { t3Client, type T3Client } from './client.js';
 import { listThreads, readThread, terminalStatus, type Thread } from './threads.js';
 
 export function threadStatus(thread?: Thread): LeadStatus {
-  const status = !thread ? 'unknown' : thread.pendingRequestCount ? 'busy'
-    : ['running', 'working', 'preparing', 'queued', 'paused'].includes(thread.status) ? 'busy'
-      : thread.status === 'idle' || thread.settled || terminalStatus(thread.status) ? 'idle' : 'unknown';
+  const status = !thread ? 'unknown' : (thread.pendingRequestCount ?? 0) > 0 ? 'busy'
+    : thread.settled || thread.archived || terminalStatus(thread.status) || ['idle', 'waiting'].includes(thread.status) ? 'idle'
+      : ['preparing', 'queued', 'starting', 'running', 'working', 'paused'].includes(thread.status) ? 'busy' : 'unknown';
   const updatedAt = thread && Date.parse(thread.updatedAt);
   return { status, updatedAt: updatedAt && Number.isFinite(updatedAt) ? updatedAt : Date.now() };
 }
+const childOf = (t: Thread, parent: string) => t.parentThreadId === parent && (t.relationshipToParent === 'subagent' || t.relationshipToParent === 'fork');
+const canHelp = (t: Thread) => !t.settled && !t.archived && !terminalStatus(t.status);
 export function threadHelpers(threads: Thread[], parent: string): WorkHelper[] {
-  return threads.filter(t => t.parentThreadId === parent && ['subagent', 'fork'].includes(t.relationshipToParent ?? ''))
+  return threads.filter(t => childOf(t, parent) && canHelp(t) && threadStatus(t).status === 'busy')
     .slice(0, HELPER_CAP).map(t => ({ id: createHash('sha256').update(`t3:${t.threadId}`).digest('hex').slice(0, 32), title: workLabel(t.title) || 'Helper', kind: 'subagent' }));
 }
 export function threadNeeds(threads: (Thread | undefined)[], existing?: HQNeeds): HQNeeds | undefined {
@@ -25,11 +27,18 @@ export async function observeThreads(client: T3Client, ids: string[]): Promise<T
   if (!ids.length) return [];
   try {
     const threads = await listThreads(client);
-    await Promise.all(ids.map(async id => {
-      const index = threads.findIndex(t => t.threadId === id);
-      if (index < 0) return;
-      const detail = await readThread(client, id, Math.max(-1, threads[index].itemCount - 1));
-      threads[index] = { ...threads[index], ...detail.thread };
+    const leads = new Set(ids);
+    await Promise.all(threads.map(async (t, index) => {
+      const lead = leads.has(t.threadId);
+      const needsDetail = t.parentThreadId && leads.has(t.parentThreadId) && childOf(t, t.parentThreadId) &&
+        canHelp(t) && t.pendingRequestCount === undefined && threadStatus(t).status !== 'busy';
+      if (!lead && !needsDetail) return;
+      try {
+        const detail = await readThread(client, t.threadId, Math.max(-1, t.itemCount - 1));
+        threads[index] = { ...t, ...detail.thread };
+      } catch (error) {
+        if (lead) throw error;
+      }
     }));
     return threads;
   } catch { return undefined; }

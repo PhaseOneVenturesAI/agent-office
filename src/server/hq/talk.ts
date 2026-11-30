@@ -2,7 +2,7 @@ import type { LeadReview } from '../../shared/protocol/lead-review.js';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { cleanLeadFrame, cleanLeadSend, type LeadSend, type TalkTarget } from '../../shared/protocol/lead-talk.js';
+import { cleanLeadFrame, cleanLeadSend, leadRecoveryHint, type LeadSend, type TalkTarget } from '../../shared/protocol/lead-talk.js';
 import type { HQLead, HQTalkLine } from '../../shared/protocol/hq.js';
 
 /** The link may wait 10 min for a busy lead, then 20 min for its reply; outlast both. */
@@ -67,7 +67,8 @@ export class HQTalk {
     const frame = cleanLeadSend({ t: 'lead.send', id: randomUUID(), target: talkTarget(lead), text, from, review });
     if (!frame) throw Error('Write a message first');
     const key = this.key(owner, lead.id), thread = this.threads.get(key) ?? { owner, lead: lead.id, lines: [] };
-    const line: HQTalkLine = { id: frame.id, role: 'user', text: frame.text, from: frame.from, at: this.now(), state: 'queued' };
+    const transport = lead.leadStatus?.transport;
+    const line: HQTalkLine = { id: frame.id, role: 'user', text: frame.text, from: frame.from, at: this.now(), state: 'queued', ...(transport ? { transport } : {}) };
     thread.lines.push(line); thread.lines = thread.lines.slice(-50); this.threads.set(key, thread);
     this.rate.set(owner, [...recent, this.now()]);
     const node = this.node(owner);
@@ -99,6 +100,7 @@ export class HQTalk {
       line.state = frame.state;
       if (frame.path) line.path = frame.path;
       if (frame.error) line.error = frame.error;
+      else delete line.error;
       if (frame.state === 'failed') this.pending.delete(frame.id);
     }
     this.save(); this.changed(); return true;
@@ -113,7 +115,10 @@ export class HQTalk {
       const graceExpired = p.offlineAt !== undefined && this.now() - p.offlineAt >= 2 * 60_000;
       if (!graceExpired && this.now() - p.at < PENDING_MS) continue;
       const line = this.threads.get(this.key(p.owner, p.lead))?.lines.find(l => l.id === id);
-      if (line) { line.state = 'failed'; line.error = graceExpired ? 'Your Mac link is offline' : line.path === 't3' ? 'No reply yet; check the lead in T3' : 'No reply arrived. Open in the Claude app'; }
+      if (line) {
+        line.state = 'failed';
+        line.error = graceExpired ? 'Your Mac link is offline' : `No reply arrived. ${leadRecoveryHint(line.path, line.transport)}`;
+      }
       this.pending.delete(id); changed = true;
     }
     if (changed) { this.save(); this.changed(); }
