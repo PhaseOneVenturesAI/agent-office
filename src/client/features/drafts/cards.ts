@@ -1,9 +1,9 @@
-// The design board's cards as the wall paints them (cubbies step 5): on the Ideas and Screens panels,
+// The design board's cards as the wall paints them: on the Ideas and Screens panels,
 // three across and two down, each with its design image as a thumbnail (or its words when it has none,
 // or the image wouldn't load), its title, a screen's status chip, and a 💬 count once it has feedback.
 // With more cards than fit, the last place says how many more, and opens the first of them.
 
-import { FONT, INK } from '../cubbies/props';
+import { FONT, INK } from '../../world/office/display-props';
 import { SCREEN_CHIP, feedbackBadge, type BoardCard } from '../../shared/drafts/board';
 import { drawCover } from '../../shared/drafts/images';
 import { cardRects, shown } from './model';

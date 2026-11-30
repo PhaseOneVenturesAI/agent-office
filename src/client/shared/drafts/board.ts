@@ -1,4 +1,4 @@
-// The design board's words and cards (cubbies step 5), for the 3D office's wall and the phone's Draft
+// The design board's words and cards, for the 3D office's wall and the phone's Draft
 // board alike: which cards a board has, what each card's chip says, and how many feedback notes it
 // has. No three.js and nothing of the 3D office, so the 2D view can load it (tests/client-structure.test.ts).
 

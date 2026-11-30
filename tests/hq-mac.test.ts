@@ -1,4 +1,4 @@
-import { legacyCubby } from './support/legacy-cubby.js';
+import { pitchImageRoute } from '../src/server/http/routes/pitch-images.js';
 import { boundMacSnapshot } from '../src/server/hq/local/bounds.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { HQMac } from '../src/server/hq/mac.js';
 import { HQ } from '../src/server/hq/index.js';
 import { Nodes } from '../src/server/nodes.js';
 import { Building } from '../src/server/building.js';
-import { Cubbies } from '../src/server/cubbies/index.js';
+import { OwnerAppearance } from '../src/server/hq/owner-appearance.js';
 import { hqProjects, hqSources } from '../src/server/hq/sources.js';
 import { hqView, hqPitch, hqImage } from '../src/server/hq/views.js';
 import { hqHandlers } from '../src/server/hq/handlers.js';
@@ -21,7 +21,7 @@ import { liveProjects } from '../src/server/hq/live.js';
 import { socket, png, imageFrames } from './support/draft-board.js';
 import { cleanImage } from '../src/server/drafts/image-format.js';
 import { MAC_BYTES, macSignature } from '../src/server/hq/wire.js';
-import { cubbyKey } from '../src/server/cubbies/wire.js';
+import { macTokenHash } from '../src/server/hq/wire.js';
 import { sendManagerMessage } from '../src/server/hq/messages.js';
 import type { Ctx } from '../src/server/office/context.js';
 function files(t: any) {
@@ -84,9 +84,9 @@ test('Mac identity is private and stable; token-authenticated readiness survives
   connector.connected(f => { sent.push(f); }); assert.equal(sent[0].t, 'hq.hello');
   const ready = { t: 'hq.ready' as const, computerId: config.computerId, owner: 'alice', floor: 'hq', connection: 'one' };
   connector.receive(JSON.stringify({ ...ready, signature: '0'.repeat(64) })); await new Promise(r => setTimeout(r, 5)); assert.equal(sent.length, 1);
-  connector.receive(JSON.stringify({ ...ready, signature: macSignature(cubbyKey(token), ready) })); await new Promise(r => setTimeout(r, 5)); assert.equal(sent.at(-1).t, 'hq.snapshot');
+  connector.receive(JSON.stringify({ ...ready, signature: macSignature(macTokenHash(token), ready) })); await new Promise(r => setTimeout(r, 5)); assert.equal(sent.at(-1).t, 'hq.snapshot');
   connector.disconnected(); connector.connected(f => { sent.push(f); });
-  connector.receive(JSON.stringify({ ...ready, connection: 'two', signature: macSignature(cubbyKey(token), { ...ready, connection: 'two' }) }));
+  connector.receive(JSON.stringify({ ...ready, connection: 'two', signature: macSignature(macTokenHash(token), { ...ready, connection: 'two' }) }));
   await new Promise(r => setTimeout(r, 5)); assert.equal(sent.filter(f => f.t === 'hq.snapshot').length, 2);
 });
 function server(t: any) {
@@ -94,14 +94,14 @@ function server(t: any) {
   const hq = new HQ(f.home, 'Alice', 'Bob', id => ({ name: id === 'alice' ? 'Alice' : id === 'bob' ? 'Bob' : 'Eve' }), building);
   let mac: HQMac;
   const nodes = new Nodes(f.home, () => mac?.refresh()); t.after(() => nodes.close());
-  const cubbies = new Cubbies(f.home, true, nodes, id => id, () => true, () => {});
+  const ownerAppearance = new OwnerAppearance(f.home);
   hq.mac = mac = new HQMac(f.home, hq, nodes, () => {});
   const floor = { id: 'hq', def: {} }, clients = new Map();
-  const ctx = { hq, nodes, cubbies, clients, floors: new Map([['hq', floor]]), floorOf: (c: any) => c.floor, accounts: { get: (id: string) => ({ name: id }) },
+  const ctx = { hq, nodes, ownerAppearance, clients, floors: new Map([['hq', floor]]), floorOf: (c: any) => c.floor, accounts: { get: (id: string) => ({ name: id }) },
     sendTo(c: any, f: any) { c.ws.sent.push(f); }, warn(c: any, text: string) { c.ws.sent.push({ t: 'warn', text }); } } as unknown as Ctx;
   const client = (id: string) => { const c = { id, accountId: id, floor, ws: socket() } as any; clients.set(id, c); return c; };
   const connect = (token: string, computerId = 'mac-one') => { const ws = socket(); nodes.attach(ws as any, token); ws.frame({ t: 'hello', host: 'fixture', providers: [] }); ws.frame({ t: 'hq.hello', computerId, computerName: 'Mac mini' }); return ws; };
-  return { ...f, ctx, hq, mac, nodes, cubbies, connect, client };
+  return { ...f, ctx, hq, mac, nodes, ownerAppearance, connect, client };
 }
 
 test('HQ invitations are owner-only, single pending, re-setup revokes, account/computer binding persists', t => {
@@ -153,12 +153,8 @@ test('fresh Mac display names are scoped to repository floors and keep lead iden
   assert.equal(floorTitle(f.ctx, floor), floor.name);
 });
 
-test('fresh Mac wins, fallback cubbies survives, HQ privacy and all projects, helpers, floor links, pitch and manager notes', t => {
+test('Mac projects, helpers, floor links, pitch and held notes retain HQ privacy', t => {
   const f = server(t), a = f.client('alice'), b = f.client('bob'), e = f.client('eve');
-  const cb = legacyCubby(f.cubbies, 'normal', 'alice', 0, 'Lead', {} as any), cubby = f.connect(cb.token);
-  cubby.frame({ t: 'cubby.hello', floorId: 'normal', computerId: 'cubby-computer', computerName: 'Mac cubby' });
-  cubby.frame({ t: 'cubby.snapshot', floorId: 'normal', observedAt: Date.now(), agents: [], projects: [project('Fallback')], plan: [], needsYou: [] });
-  assert.equal(hqProjects(f.ctx, 'alice')[0].name, 'Fallback');
   const invite = f.mac.setup('alice', 'hq'), ws = f.connect(invite.token);
   const image = cleanImage(png);
   const projects = ['One', 'Two', 'Three'].map((name,i) => ({ project: { ...project(name), needs: { open: 1, items: ['OWNER ONLY'], stale: false, at: new Date().toISOString() } }, agents: [worker(i + 10, `secret-${name}`), worker(i + 20, `design-${name}`)], pitch: { ...pitch, pieces: [{ ...pitch.pieces[0], image: image.meta }] } }));
@@ -173,14 +169,20 @@ test('fresh Mac wins, fallback cubbies survives, HQ privacy and all projects, he
   assert.equal(owner.projects[0].needs?.items[0], 'OWNER ONLY');
   assert.doesNotMatch(JSON.stringify(manager), /secret-|design-One|mac-one|OWNER ONLY|token|\/Users|sessionId|ownerDevices/);
   assert.equal(hqView(f.ctx, e.floor, e), undefined);
-  for (const frame of imageFrames('hq', image)) ws.frame({ ...frame, t: 'hq.image', projectIndex: 2, computerId: 'mac-one' });
+  for (const frame of imageFrames(image)) ws.frame({ ...frame, t: 'hq.image', projectIndex: 2, computerId: 'mac-one' });
   const third = f.mac.pitchViews('alice')[2]; assert.ok(third.pitch.pieces[0].image);
-  assert.ok(hqImage(f.ctx, 'bob', third.cubbyId, image.meta.hash)); assert.equal(hqImage(f.ctx, 'eve', third.cubbyId, image.meta.hash), undefined);
-  hqHandlers['hq.pitch'](f.ctx, b, { t: 'hq.pitch', projectIndex: 2 }); assert.equal(hqPitch(f.ctx, b)?.cubbyId, third.cubbyId);
+  assert.ok(hqImage(f.ctx, 'bob', third.publicationId, image.meta.hash)); assert.equal(hqImage(f.ctx, 'eve', third.publicationId, image.meta.hash), undefined);
+  const statuses: number[] = [];
+  const res = { writeHead(code: number) { statuses.push(code); }, end() {} };
+  for (const id of ['eve', 'bob']) pitchImageRoute.handle(f.ctx, {
+    res, path: `/api/pitch/${third.publicationId}/images/${image.meta.hash}`, session: { account: { id } },
+  } as any);
+  assert.deepEqual(statuses, [404, 200]);
+  hqHandlers['hq.pitch'](f.ctx, b, { t: 'hq.pitch', projectIndex: 2 }); assert.equal(hqPitch(f.ctx, b)?.publicationId, third.publicationId);
   const held = sendManagerMessage(f.ctx, b, leads[0].id, 'Please review'); assert.equal(held.state, 'waiting');
   assert.equal(ws.sent.filter(m => m.t !== 'hq.ready').length, 0, 'no manager message is sent to the Mac');
   assert.doesNotMatch(readFileSync(path.join(f.home, 'hq-macs.json'), 'utf8'), /Task|secret-|OWNER ONLY/);
-  ws.close(); assert.equal(hqProjects(f.ctx, 'alice')[0].name, 'Fallback');
+  ws.close(); assert.deepEqual(hqProjects(f.ctx, 'alice'), []);
 });
 
 test('server refuses oversized project and worker snapshots without replacing a good observation', t => {

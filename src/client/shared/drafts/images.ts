@@ -1,4 +1,4 @@
-// The design board's images (cubbies step 5), on the owner's own page only: fetched from the office
+// The design board's images, on the owner's own page only: fetched from the office
 // with this browser's session (same origin), decoded once into an ImageBitmap and kept by hash, so the
 // wall, the phone's list and the card window all draw the same one. The bytes never leave this page.
 

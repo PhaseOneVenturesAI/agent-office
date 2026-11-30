@@ -7,7 +7,7 @@ import { ELEVATOR_FRONT } from '../../../shared/layout';
 import type { Fixture } from '../../world/office/fixture';
 import type { Collider, Interactable } from '../../world/types';
 import { mesh, roundedBox, textPlane, toon } from '../../world/toon';
-import { disposeTree, Face, fitText } from '../cubbies/props';
+import { disposeTree, Face, fitText } from '../../world/office/display-props';
 
 const INK = '#292638', PAPER = '#fff7e9';
 /** Six areas with walking aisles; the elevator, gong and pitch room keep their existing footprints. */

@@ -1,10 +1,9 @@
 import { sendDesignImages } from '../../cubbies/local/design.js';
 import type { DesignImage } from '../../drafts/image-format.js';
 import { projectLock } from '../../cubbies/local/lock.js';
-import { cubbyKey } from '../../cubbies/wire.js';
-import { friendlyName } from '../../cubbies/local/connector.js';
+import { friendlyName } from './computer-name.js';
 import { clean } from '../../cubbies/local/io.js';
-import { verifyMac, type MacReady } from '../wire.js';
+import { macTokenHash, verifyMac, type MacReady } from '../wire.js';
 import { type MacConfig } from './config.js';
 import { macSnapshot } from './snapshot.js';
 import type { LeadReply, LeadStateFrame } from '../../../shared/protocol/lead-talk.js';
@@ -24,7 +23,7 @@ export class MacConnector {
   private closed = false;
   constructor(private config: MacConfig, token: string, private collect?: () => ReturnType<typeof macSnapshot>, private receiveFrame?: (frame: unknown) => void, private onDisconnect?: () => void) {
     this.release = projectLock(config.state);
-    this.key = cubbyKey(token);
+    this.key = macTokenHash(token);
   }
   connected(send: (frame: unknown) => boolean | void, name = friendlyName()) {
     if (this.closed) return;
@@ -58,7 +57,7 @@ export class MacConnector {
         const sent = this.sentImages.get(i) ?? new Set<string>(); this.sentImages.set(i, sent);
         const hashes = new Set([...(row.pitch?.pieces.flatMap(p => [...p.images, ...(p.image ? [p.image] : [])]).map(i => i.hash) ?? []), ...[...(row.draft?.ideas ?? []), ...(row.draft?.screens ?? [])].flatMap(c => c.image ? [c.image.hash] : [])]);
         const images = [...this.images.get(i)?.values() ?? []].filter(image => hashes.has(image.meta.hash));
-        await sendDesignImages('hq', images, sent, f => this.send?.({ ...f, t: 'hq.image', projectIndex: i, computerId: this.config.computerId }), current);
+        await sendDesignImages(images, sent, chunk => this.send?.({ ...chunk, t: 'hq.image', projectIndex: i, computerId: this.config.computerId }), current);
       }
     }
     catch { /* retry on the normal cycle; no empty snapshot on a failed registry read */ }

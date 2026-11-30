@@ -16,7 +16,7 @@ const projects = [
   { name: 'Garden', hasMainLead: false, departmentLeads: [] },
 ];
 const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine, projects });
-const pitch = { cubbyId: 'jonathan-cubby', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
+const pitch = { publicationId: 'mac-publication', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
   pitch: { department: 'Marketing', lead: 'Marketing lead', version: 'v1', status: 'ready', pieces: [{ id: 'site', kind: 'site', title: 'Home page', notes: ['A published fixture pitch'], images: [], url: 'https://example.com' }] } };
 const push = (page, m) => sockets.get(page).send(JSON.stringify(m));
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

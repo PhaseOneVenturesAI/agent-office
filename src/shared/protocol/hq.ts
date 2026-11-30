@@ -1,5 +1,4 @@
 import { cleanWorkerWork } from './live-work.js';
-import type { CubbyInfo, CubbyOwnerMessage } from './cubbies.js';
 import type { OwnerColor } from '../personal-agents/appearance.js';
 import type { LeadTransport } from './lead-talk.js';
 export interface LeadStatus { status: 'busy' | 'idle' | 'off' | 'unknown'; updatedAt: number; transport?: LeadTransport; active?: false }
@@ -13,7 +12,6 @@ export type HQBlock = 'dependency' | 'paused' | 'failed';
 export interface HQProject {
   localState?: 'draft' | 'present';
   requestStatus?: string;
-  own?: true;
   lead?: string;
   leadStatus?: LeadStatus;
   blocked?: HQBlock;
@@ -35,9 +33,8 @@ export interface HQView {
   projects: HQProject[];
   leads?: HQLead[];
 }
-/** Existing HQ furniture capacity; overflow remains in its cubby until it has a desk. */
+/** HQ furniture capacity. The portfolio lists projects beyond the furnished areas. */
 export const HQ_FURNISHED_PROJECTS = 6;
-export type LeadWhere = 'hq' | 'project' | 'pitch';
 export interface HQLead {
   doing?: string;
   helpers?: import('./live-work.js').WorkHelper[];
@@ -47,14 +44,11 @@ export interface HQLead {
   working?: number;
   needs?: HQNeeds;
   messages?: HQMessage[];
-  messageBadge?: string;
   projectTitle?: string;
   id: string; project: string; projectIndex: number; departmentIndex?: number;
-  role: string; title: string; computer: string; where: LeadWhere;
-  floorId?: string; cubby?: CubbyInfo; needsYou: boolean;
+  role: string; title: string; computer: string;
+  floorId?: string; needsYou: boolean;
 }
-/** Legacy source-floor metadata for the owner; project-floor managers receive watch-only lead views. */
-export interface HQLeadPresence { hqFloorId: string; lead: HQLead; departments?: HQLead[] }
 export interface HQTalkLine { id: string; role: 'user' | 'assistant'; text: string; from?: string; at: number; state: import('./lead-talk.js').LeadState; path?: 'inbox' | 'headless' | 't3'; transport?: LeadTransport; error?: string }
 export type HQTalkClientMsg = { t: 'hq.talk'; lead: string; text: string } | { t: 'hq.pass'; id: string } | { t: 'hq.leads.get' };
 export interface HQTalkView { ownerName: string; ownerColor: OwnerColor; mine: boolean; manager: boolean; leads: HQLead[] }
@@ -62,16 +56,13 @@ export type HQServerMsg = { t: 'hq.leads'; view?: HQTalkView } | { t: 'hq'; view
 const label = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, n) : '';
 export function cleanProjects(raw: unknown): HQProject[] {
   if (!Array.isArray(raw)) return [];
-  let ownSeen = false;
   return raw.slice(0, 12).flatMap(p => {
     if (!p || typeof p !== 'object' || typeof p.hasMainLead !== 'boolean' || !Array.isArray(p.departmentLeads)) return [];
     const name = label(p.name, 60);
     if (!name) return [];
     const title = label(p.title, 60);
     const repo = typeof p.repo === 'string' && /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(p.repo) ? p.repo : undefined;
-    const own = p.own === true && !ownSeen;
-    if (own) ownSeen = true;
-    return [{ ...(own ? { own: true as const } : {}), ...(repo ? { repo } : {}), name, ...(title && title !== name ? { title } : {}), ...(p.localState === 'draft' || p.localState === 'present' ? { localState: p.localState } : {}), ...(typeof p.requestStatus === 'string' ? { requestStatus: label(p.requestStatus, 120) } : {}), hasMainLead: p.hasMainLead, ...cleanLiveProject(p), departmentLeads: p.departmentLeads.slice(0, 8).flatMap((d: unknown) => {
+    return [{ ...(repo ? { repo } : {}), name, ...(title && title !== name ? { title } : {}), ...(p.localState === 'draft' || p.localState === 'present' ? { localState: p.localState } : {}), ...(typeof p.requestStatus === 'string' ? { requestStatus: label(p.requestStatus, 120) } : {}), hasMainLead: p.hasMainLead, ...cleanLiveProject(p), departmentLeads: p.departmentLeads.slice(0, 8).flatMap((d: unknown) => {
       if (!d || typeof d !== 'object') return [];
       const r = d as Record<string, unknown>, department = label(r.department, 40), title = label(r.title, 60);
       return department && title ? [{ department, title, ...cleanLeadSignals(r) }] : [];
@@ -84,11 +75,7 @@ export interface HQMessage {
   id: string; manager: string; lead: string; text: string; at: number;
   state: 'waiting' | 'passed' | 'declined' | 'expired';
 }
-export type HQPassMessage = { t: 'cubbies.chat'; id: string; hqMessageId: string } & CubbyOwnerMessage;
-export type HQClientMsg = HQTalkClientMsg | { t: 'hq.pitch'; projectIndex: number } | { t: 'hq.message'; lead: string; text: string } | { t: 'hq.decline'; id: string } | HQPassMessage;
-export function managerMessageText(item: Pick<HQMessage, 'manager' | 'text'>) {
-  return `Message from ${item.manager} (HQ manager; can't approve merges, publishes or spending): ${item.text}`;
-}
+export type HQClientMsg = HQTalkClientMsg | { t: 'hq.pitch'; projectIndex: number } | { t: 'hq.message'; lead: string; text: string } | { t: 'hq.decline'; id: string };
 
 export interface HQNeeds { open: number | null; items: string[]; stale: boolean; at: string; partial?: true }
 export interface HQWorker { kind?: 'worker' | 'factory' | 'subagent'; doing?: string; status?: 'working' | 'idle'; id: string; title: string; provider: string; role: string; branch: string; startedAt: number; departmentIndex?: number }

@@ -1,6 +1,6 @@
 import type { HQProject } from '../../../shared/protocol/hq';
 import { needsLabel } from '../../../shared/protocol/hq';
-import { fitText } from '../cubbies/props';
+import { fitText } from '../../world/office/display-props';
 
 export function taskBoard(c: CanvasRenderingContext2D, w: number, p: HQProject) {
   c.fillStyle = '#292638'; c.font = 'bold 65px sans-serif'; c.fillText('Live tasks', 30, 80);

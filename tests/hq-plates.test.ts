@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { hqDeclutter, hqPlates } from '../src/client/features/hq/plates.js';
-import { overlaps, screenBox } from '../src/client/features/cubbies/personal-agents/declutter.js';
+import { overlaps, screenBox } from '../src/client/world/personal-agents/declutter.js';
 
 function fixture(t: any, width = 1280) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth');

@@ -2,7 +2,7 @@ import { LiveWorkWorld } from './live-work';
 import * as THREE from 'three';
 import { HQ_FURNISHED_PROJECTS } from '../../../shared/protocol/hq';
 import type { HQView } from '../../../shared/protocol/hq';
-import { PersonalHelper } from '../cubbies/personal-agents/helper';
+import { PersonalHelper } from '../../world/personal-agents/helper';
 import { textPlane } from '../../world/toon';
 import { deskSpot } from './lead-world';
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { HQLead } from '../../../shared/protocol/hq';
-import type { PersonalPerson } from '../cubbies/personal-agents/person';
+import type { PersonalPerson } from '../../world/personal-agents/person';
 import { HandShade } from './hand';
 
 function workingGlow(color: string) {

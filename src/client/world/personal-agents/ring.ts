@@ -12,7 +12,7 @@ export class OwnerRing {
       new THREE.MeshToonMaterial({ color: '#1e40c8', emissive: '#1e40c8', emissiveIntensity: 0.3, side: THREE.DoubleSide }));
     this.mesh.name = 'owner-ring';
     this.mesh.rotation.x = -Math.PI / 2;
-    this.mesh.position.y = 0.035; // Above the office and cubby rugs (up to 0.029 m).
+    this.mesh.position.y = 0.035; // Above the office rugs (up to 0.029 m).
     this.mesh.castShadow = this.mesh.receiveShadow = false;
     this.mesh.material.userData.outlineParameters = { visible: false };
     root.add(this.mesh);

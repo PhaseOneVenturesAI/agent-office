@@ -4,11 +4,10 @@ import type { ClientMsg } from '../../../shared/protocol';
 import { DRAFT_LIMITS } from '../../../shared/protocol/drafts';
 import { store } from '../../state';
 import { h, openModal, type Modal } from '../../ui/dom';
-import { clip } from '../cubby/text';
 import { CARD_BOARD_TITLE, SCREEN_CHIP, boardCards, feedbackLanded, feedbackTime, findCard, type BoardCard, type CardBoard } from './board';
 import { draftImage, imageCanvas, onDraftImage } from './images';
 
-// One card of the design board, opened big (cubbies step 5): its image (or its words, when it has
+// One card of the design board, opened big: its image (or its words, when it has
 // none or the image wouldn't load), title, status and note, every feedback note left on it, newest
 // last, and an owner-account feedback box. A note only shows once the
 // owner's computer has saved it and reported it back in the boards; until then it says "Sending…".
@@ -17,8 +16,6 @@ import { draftImage, imageCanvas, onDraftImage } from './images';
 
 export interface CardWindowDeps {
   send(msg: ClientMsg): void;
-  /** Opens the existing lead thread. */
-  openChat?(cubbyId: string): void;
   /** Puts the cursor in the box straight away (the 3D office; on a phone it'd pop the keyboard up). */
   focus?: boolean;
 }
@@ -45,11 +42,10 @@ export function openDraftCard(deps: CardWindowDeps, board: CardBoard, cardId: st
   const figure = h('div.dc-figure');
   const note = h('p.dc-note');
   const log = h('ol.dc-log', { 'aria-live': 'polite', 'aria-label': 'Feedback' });
-  const status = h('p.cb-note.dc-status', { role: 'status' });
+  const status = h('p.dc-status', { role: 'status' });
   const text = h('textarea', { rows: 2, maxlength: DRAFT_LIMITS.feedbackText, 'aria-label': 'Your feedback' }) as HTMLTextAreaElement;
   const send = h('button.btn.primary', { type: 'submit' }, 'Send feedback');
   const form = h('form.dc-send', {}, text, send) as HTMLFormElement;
-  const chatBtn = h('button.btn.small.dc-chat', { type: 'button' }, '💬 Open lead chat');
   const prev = h('button.btn.small', { type: 'button', 'aria-label': 'Previous card' }, '‹');
   const next = h('button.btn.small', { type: 'button', 'aria-label': 'Next card' }, '›');
   const where = h('span.dc-where');
@@ -57,7 +53,7 @@ export function openDraftCard(deps: CardWindowDeps, board: CardBoard, cardId: st
     'div.modal.draft-card',
     { role: 'dialog', 'aria-label': 'Design card' },
     h('header', {}, title, chip),
-    h('div.body.dc-body', {}, figure, h('div.dc-side', {}, note, h('h3', {}, 'Feedback'), log, status, chatBtn, form)),
+    h('div.body.dc-body', {}, figure, h('div.dc-side', {}, note, h('h3', {}, 'Feedback'), log, status, form)),
     h('footer.dc-nav', {}, prev, where, next),
   );
 
@@ -99,7 +95,7 @@ export function openDraftCard(deps: CardWindowDeps, board: CardBoard, cardId: st
     logKey = k;
     const items = card.feedback.map((f) => h('li.dc-fb', {}, h('span', {}, f.text), h('time', { datetime: new Date(f.at || 0).toISOString() }, feedbackTime(f.at))));
     if (mine) items.push(h('li.dc-fb.pending', { class: mine.failed ? 'failed' : '' }, h('span', {}, mine.text), h('time', {}, mine.failed ? 'Not saved' : 'Sending…')));
-    log.replaceChildren(...(items.length ? items : [h('li.cb-empty', {}, 'No feedback yet. Say what you like or what to change.')]));
+    log.replaceChildren(...(items.length ? items : [h('li.dc-empty', {}, 'No feedback yet. Say what you like or what to change.')]));
     if (atEnd || mine) log.scrollTop = log.scrollHeight;
   }
 
@@ -111,12 +107,11 @@ export function openDraftCard(deps: CardWindowDeps, board: CardBoard, cardId: st
       title.textContent = CARD_BOARD_TITLE[at.board];
       chip.textContent = '';
       chip.style.display = 'none';
-      figure.replaceChildren(h('p.cb-empty', {}, 'This card is no longer on the board.'));
+      figure.replaceChildren(h('p.dc-empty', {}, 'This card is no longer on the board.'));
       figureKey = logKey = '';
       note.textContent = '';
       log.replaceChildren();
       status.textContent = '';
-      chatBtn.style.display = 'none';
       form.style.display = 'none';
       prev.disabled = next.disabled = true;
       where.textContent = '';
@@ -143,20 +138,14 @@ export function openDraftCard(deps: CardWindowDeps, board: CardBoard, cardId: st
     const asleep = !d.online;
     status.textContent = !sameAccount ? 'Account changed. Close and reopen this card.' : sendError || (asleep ? 'Your Mac link is offline or this project has no linked lead.' : pending?.failed ? 'Your Mac did not confirm this note. Check the lead chat before retrying.' : '');
     status.style.display = status.textContent ? '' : 'none';
-    chatBtn.style.display = 'none';
     form.style.display = sameAccount ? '' : 'none';
     const sendingHere = !!pending && !pending.failed;
     text.disabled = asleep || sending;
     send.disabled = asleep || sending || sendingHere;
     send.textContent = sending || sendingHere ? 'Sending…' : 'Send feedback';
-    text.placeholder = `Feedback on ${clip(card.title, 40)}…`;
+    text.placeholder = `Feedback on ${card.title.length > 40 ? `${card.title.slice(0, 39)}…` : card.title}…`;
 
   }
-
-  chatBtn.addEventListener('click', () => {
-    const id = draft()?.cubbyId;
-    if (id) deps.openChat?.(id);
-  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -198,7 +187,7 @@ export function openDraftCard(deps: CardWindowDeps, board: CardBoard, cardId: st
   });
   text.addEventListener('keyup', (e) => e.stopPropagation());
 
-  const offs = [store.on('drafts', paint), store.on('cubbies', paint), onDraftImage(paint)];
+  const offs = [store.on('drafts', paint), onDraftImage(paint)];
   paint();
   const modal = openModal(el, {
     doing: '🖼️ looking at the design board',

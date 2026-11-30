@@ -1,11 +1,9 @@
-// Draft floors (cubbies step 2): a project before its kickoff. Only the people allowed to start
-// projects can make one, and a draft is seen by nobody but its owner: it isn't in anyone else's
-// elevator, they can't ride to it, and nothing about it reaches their pages. Its lead and helpers run
-// on the owner's own computer (the same outbound cubby connection as step 1); the office keeps only
-// the draft's name and what that connection last said.
+import type { OwnerColor } from '../personal-agents/appearance.js';
+
+// Draft floors are private to their owners. Their lead and helpers work through the Mac link.
 
 /**
- * The owner's note on a card (cubbies step 5), authorized by the HQ owner's account and saved on the owner's
+ * The owner's note on a card, authorized by the HQ owner's account and saved on the owner's
  * computer next to draft.json (`.agent-office/feedback.json`). The office only shows what the computer reports.
  */
 export interface DraftFeedback { id: string; text: string; at: number }
@@ -30,7 +28,7 @@ export interface DraftScreen {
   feedback: DraftFeedback[];
 }
 
-/** An idea card (step 5): the board where the project is worked out before screens. */
+/** An idea card: the board where the project is worked out before screens. */
 export interface DraftIdea {
   id: string;
   title: string;
@@ -62,18 +60,15 @@ export interface DraftView {
   id: string;
   name: string;
   createdAt: number;
-  /** The cubby that connects this draft to the owner's computer (set up at the studio table). */
-  cubbyId?: string;
+  ownerColor?: OwnerColor;
   leadName?: string;
   /** Whether the owner's computer is connected right now. */
   online: boolean;
   boards: DraftBoards;
-  /** Screen-drawing helpers working now: each uncovers one pod of desks (at most two pods). */
-  designers: number;
 }
 
 /**
- * What a kicked-off project keeps for everyone (cubbies step 3): the Design book on the bookshelf and
+ * What a kicked-off project keeps for everyone: the Design book on the bookshelf and
  * the brand poster by the elevator. Text only, from the draft's last boards.
  */
 export interface Launched {
@@ -94,28 +89,20 @@ export interface DraftsState {
   canStart: boolean;
   /** The floor you're on, when it's a draft of yours. */
   here?: DraftView;
-  /** Whether this office can kick a draft off (a kickoff remote is configured); false shows why not. */
+  /** Whether the Mac link can open this Studio floor. */
   canKickoff?: boolean;
   /** The floor you're on, when it was kicked off from a draft (for everyone on it). */
   launched?: Launched;
 }
 
 export type DraftsClientMsg =
-  /** New project: makes a draft floor and rides you to it. */
-  | { t: 'drafts.new'; name: string }
-  /** Kick off (cubbies step 3): `confirm` must be the draft's name, typed again. */
-  | { t: 'drafts.kickoff'; floorId: string; confirm: string }
-  /** Feedback on one card (step 5), authorized by the HQ owner's account and sent over the Mac link. */
+  /** Feedback on one card, authorized by the HQ owner's account and sent over the Mac link. */
   | ({ t: 'drafts.feedback'; floorId: string } & DraftFeedbackMessage);
 
 export type DraftsServerMsg =
   | { t: 'drafts'; state: DraftsState }
-  /** Your new draft is ready; ride to it. */
-  | { t: 'drafts.made'; floorId: string }
   /** A draft was kicked off and is open to everyone now (sent to everyone in the building). */
-  | { t: 'drafts.kicked'; floorId: string; name: string; by: string }
-  /** Your kickoff couldn't finish; nothing changed (sent to the owner only). */
-  | { t: 'drafts.kickoffFailed'; floorId: string; error: string };
+  | { t: 'drafts.kicked'; floorId: string; name: string; by: string };
 
 /** How long a kicked-off floor wears its "New" badge in the elevator. */
 export const NEW_BADGE_MS = 3 * 24 * 60 * 60_000;

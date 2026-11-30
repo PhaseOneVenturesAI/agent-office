@@ -9,7 +9,7 @@ import { BOOKSHELF, ELEVATOR, ELEVATOR_FRONT } from '../../../shared/layout';
 import type { Fixture } from '../../world/office/fixture';
 import { mesh, toon } from '../../world/toon';
 import type { Interactable } from '../../world/types';
-import { CREAM, FONT, Face, INK } from '../cubbies/props';
+import { CREAM, FONT, Face, INK } from '../../world/office/display-props';
 import { wrap } from './boards';
 import { posterOf } from './kickoff-model';
 

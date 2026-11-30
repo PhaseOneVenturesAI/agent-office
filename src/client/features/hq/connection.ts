@@ -32,7 +32,7 @@ function openLinks(initial: LinkState, approval?: string) {
     } catch (e) { toast((e as Error).message); } finally { loading = false; }
   };
   const paint = (data: LinkState) => {
-    body.replaceChildren(h('p', {}, 'Link your Mac: run this command on it.'), h('code.cb-cmd', {}, `agent-office link ${location.origin}`));
+    body.replaceChildren(h('p', {}, 'Link your Mac: run this command on it.'), h('code.link-cmd', {}, `agent-office link ${location.origin}`));
     for (const p of data.pending.filter(p => !approval || p.id === approval)) {
       body.append(h('section.hq-link-request', {}, h('h3', {}, `Link ${p.computerName} to your office?`),
         h('p', {}, `Expires ${new Date(p.expiresAt).toLocaleTimeString()}`),

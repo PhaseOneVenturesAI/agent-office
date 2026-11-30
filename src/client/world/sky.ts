@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FLOOR, SLAB, STREET_Y } from '../../shared/layout';
 import type { SkyState, Theme, Weather } from '../../shared/protocol';
 import { guessPlace, skyNow, sunPosition } from '../../shared/sun';
-import { B, skyWing, skyHall, officeMask, sheltered, buildingSheltered, hallIndoors, setHall, setWing } from './sky-rooms';
+import { B, skyWing, officeMask, sheltered, setWing } from './sky-rooms';
 import type { NightParts } from './outside';
 
 /*
@@ -63,7 +63,7 @@ const uniforms = {
   /** Where the street is, which the haze thins out with height over. */
   skyStreet: { value: STREET_Y },
   /** The back office, when the floor's built out into one (see WING): minX, maxX, minZ, maxZ. Empty without. */
-  skyWing, skyHall,
+  skyWing,
 };
 
 const PARS = /* glsl */ `
@@ -80,7 +80,7 @@ uniform vec3 skyLampMax;
 uniform float skyWet;
 uniform float skySnow;
 uniform float skyClearRooms, skyDrop, skyStreet;
-uniform vec4 skyWing, skyHall;
+uniform vec4 skyWing;
 
 ${officeMask}
 
@@ -582,8 +582,6 @@ export class Sky {
    * office inside, and out of the rain.
    */
   setWing(level: number) { setWing(level); }
-  /** The current floor's cubby hall, including its outer walls up to the ceiling. */
-  setHall(on: boolean) { setHall(on); }
 
   /** Under a roof, out of the rain: the building, unless you're up on top of it. */
   private sheltered(x: number, z: number): boolean {
@@ -598,7 +596,7 @@ export class Sky {
   /** How lit it is at `p`, 0–1 (1 is a clear day, or a room with its lights on), for your hands. */
   lightAt(p: THREE.Vector3): number {
     if (this.indoors) return 1;
-    const inside = !this.roof && (hallIndoors(p) || (p.x > FLOOR.minX && p.x < FLOOR.maxX && p.z > FLOOR.minZ && p.z < FLOOR.maxZ) || (buildingSheltered(p.x, p.z) && (p.y < 0 || p.z < FLOOR.minZ)));
+    const inside = !this.roof && ((p.x > FLOOR.minX && p.x < FLOOR.maxX && p.z > FLOOR.minZ && p.z < FLOOR.maxZ) || (sheltered(p.x, p.z) && (p.y < 0 || p.z < FLOOR.minZ)));
     if (inside) return 1;
     let lamp = 0;
     if (!this.roof) {

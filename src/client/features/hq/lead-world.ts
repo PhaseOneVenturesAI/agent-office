@@ -7,8 +7,8 @@ import { leadMessageBadge } from './messages';
 import * as THREE from 'three';
 import type { HQLead, HQView } from '../../../shared/protocol/hq';
 import { personalRole } from '../../../shared/personal-agents/appearance';
-import { PersonalPerson } from '../cubbies/personal-agents/person';
-import { disposeTree, Face, fitText } from '../cubbies/props';
+import { PersonalPerson } from '../../world/personal-agents/person';
+import { disposeTree, Face, fitText } from '../../world/office/display-props';
 import type { Interactable } from '../../world/types';
 import { AREAS } from './world';
 
@@ -23,7 +23,7 @@ export function bodySpot(lead: HQLead) {
   return deskSpot(lead);
 }
 export function statusText(lead: HQLead) {
-  const role = [lead.role, lead.doing ?? (lead.leadStatus ? leadStatusLabel(lead.leadStatus).toLowerCase() : ''), lead.working ? `${lead.working} ${lead.mac ? (lead.working === 1 ? 'helper' : 'helpers') : 'working'}` : ''].filter(Boolean).join(' · ');
+  const role = [lead.role, lead.doing ?? (lead.leadStatus ? leadStatusLabel(lead.leadStatus).toLowerCase() : ''), lead.working ? `${lead.working} ${lead.working === 1 ? 'helper' : 'helpers'}` : ''].filter(Boolean).join(' · ');
   return leadMessageBadge(lead) ?? (lead.needsYou ? `${role} · ✋ ${needsPlate(lead.needs)}` : role);
 }
 /** A real, readable card in the spot the lead left. E opens its conversation and Go there. */
@@ -71,7 +71,7 @@ export class HQLeadWorld {
     for (const lead of (view.leads ?? []).filter(l => l.projectIndex < AREAS.length)) {
       const desk = deskSpot(lead), spot = bodySpot(lead);
       {
-        const model = new PersonalPerson(lead.title, view.ownerColor, lead.cubby?.interior?.look ?? { skin: 0, hair: 0, style: 0 });
+        const model = new PersonalPerson(lead.title, view.ownerColor, { skin: 0, hair: 0, style: 0 });
         model.setUniform(view.ownerName, lead.projectTitle ?? lead.project, personalRole({ department: lead.role }, lead.role === 'CEO'), view.ownerColor, lead.role);
         model.setDoing(statusText(lead)); model.root.position.set(spot.x, 0, spot.z); model.root.name = `hq-body-${lead.id}`;
         model.root.userData.leadId = lead.id;

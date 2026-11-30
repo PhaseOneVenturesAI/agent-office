@@ -11,7 +11,7 @@ import { BOARDS, TV } from '../../../shared/layout';
 import type { Interactable } from '../../world/types';
 import { boardCards, type CardBoard } from '../../shared/drafts/board';
 import { draftImage } from '../../shared/drafts/images';
-import { CREAM, FONT, Face, INK } from '../cubbies/props';
+import { CREAM, FONT, Face, INK } from '../../world/office/display-props';
 import { cardSlots, paintCards, roundRect, wrap, type CardSlot } from './cards';
 import { BRAND_EMPTY, BRAND_TITLE, CARD_GRID, DRAFT_BOARDS, IDEAS_BOARD, boardLines, brandEmpty, shown, type BoardKey } from './model';
 

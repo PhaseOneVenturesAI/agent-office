@@ -18,9 +18,7 @@ const pitch = { department: 'Marketing', lead: 'Plimbo Marketing lead', status: 
   { id: 'slides', kind: 'slides', title: 'Launch deck', notes: ['The story, one slide at a time.'], images: [meta, { ...meta, hash: 'b'.repeat(64) }] },
   { id: 'ads', kind: 'ads', title: 'Ads', notes: ['One verdict covers this set.'], images: [meta, meta, meta, meta] },
 ] };
-const view = { cubbyId: 'cub-alice', floorId: 'fixture', computerId: 'computer-alice', pitch };
-const cubbies = { enabled: true, floorId: 'fixture', setupAllowed: true, cubbies: [{ id: view.cubbyId, slot: 0, mine: true, ownerName: 'Alice', lamp: 'online', working: 0,
-  interior: { computerId: view.computerId, computerName: 'Mac mini', leadName: pitch.lead, look: { skin: 0, hair: 0, style: 0 }, agents: [], plan: [], needsYou: [], chat: [] } }] };
+const view = { publicationId: 'mac-alice', floorId: 'fixture', computerId: 'computer-alice', pitch };
 let png;
 const push = (page, frame) => sockets.get(page).send(JSON.stringify(frame));
 async function setup(page, owner = true, lite = false) {
@@ -79,7 +77,7 @@ async function setup(page, owner = true, lite = false) {
     return c.toDataURL('image/png').split(',')[1];
   }), 'base64');
   if (owner) {
-    push(page, { t: 'cubbies', state: cubbies }); push(page, { t: 'pitch', view });
+    push(page, { t: 'pitch', view });
   } else push(page, { t: 'pitch' });
   await page.waitForTimeout(400);
 }

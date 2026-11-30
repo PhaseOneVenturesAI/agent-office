@@ -4,7 +4,7 @@ import type { PitchView } from '../../../shared/protocol/pitch';
 import { pitchImageUrl } from '../../../shared/protocol/pitch';
 import type { HQLead } from '../../../shared/protocol/hq';
 import { pitchSpend, costLabel } from '../../../shared/pitch/flow';
-import { Face } from '../cubbies/props';
+import { Face } from '../../world/office/display-props';
 import type { Interactable } from '../../world/types';
 /** The approved glass cards and table costs, with a private board over the shared meeting board. */
 export class PitchFlowWorld {
@@ -61,7 +61,7 @@ export class PitchFlowWorld {
       const card = this.card(`pitch-direction-${d.id}`, [d.title, d.summary.slice(0, 160), p.picked === d.id ? 'Picked' : p.picked ? 'Direction chosen' : 'E · Pick'], R.minX + .12, 1.75, 9 + i * 1.45, 1.25, 1, Math.PI / 2);
       if (d.image) {
         const generation = this.generation;
-        new THREE.TextureLoader().load(pitchImageUrl(view!.cubbyId, d.image.hash), tex => {
+        new THREE.TextureLoader().load(pitchImageUrl(view!.publicationId, d.image.hash), tex => {
           if (generation !== this.generation) return tex.dispose();
           this.textures.push(tex); tex.colorSpace = THREE.SRGBColorSpace;
           const image = new THREE.Mesh(new THREE.PlaneGeometry(.9, .4), new THREE.MeshBasicMaterial({ map: tex }));

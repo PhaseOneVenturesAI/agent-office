@@ -10,7 +10,7 @@ import { EMPTY_BOARDS, NEW_BADGE_MS } from '../../shared/protocol/drafts.js';
 import { cleanProjectCommand, cleanProjectResult, type ProjectCommand, type ProjectResult, type StudioClientMsg } from '../../shared/protocol/studio.js';
 import { privateJSON } from './talk.js';
 import { leadIdentity, leadsFor } from './leads.js';
-import { DraftImages } from '../cubbies/design-images.js';
+import { DraftImages } from '../drafts/design-images.js';
 import { cleanDraftBoards } from '../drafts/boards.js';
 import type { MacProject } from './wire.js';
 interface StudioRecord { id: string; owner: string; name: string; createdAt: number; publicId?: string }
@@ -83,7 +83,7 @@ export class HQStudio {
     }
     if (!floor || !this.owns(floor, owner)) return state;
     const r = this.records.get(floor)!, row = this.ctx.hq.mac?.freshest(owner!)?.live.projects.find(p => p.project.name === r.name);
-    return { enabled: true, studio: true, canStart: true, canKickoff: !!row, here: { id: r.id, name: r.name, createdAt: r.createdAt, studio: true, leadName: 'Studio lead', online: !!row, boards: row?.draft ?? this.boards.get(floor)?.draft ?? EMPTY_BOARDS, designers: 0 } };
+    return { enabled: true, studio: true, canStart: true, canKickoff: !!row, here: { id: r.id, name: r.name, createdAt: r.createdAt, studio: true, leadName: 'Studio lead', online: !!row, boards: row?.draft ?? this.boards.get(floor)?.draft ?? EMPTY_BOARDS, ownerColor: this.ctx.ownerAppearance.color(owner!) } };
   }
   submit(c: Client, raw: StudioClientMsg) {
     if (c.out || !this.enabled(c.accountId)) throw Error('Only the HQ owner signed in through Cloudflare can use Studio');

@@ -7,7 +7,7 @@ import { HQ_MESSAGE_CAP } from '../../shared/protocol/hq.js';
 import type { Ctx } from '../office/context.js';
 import type { Client } from '../office/client.js';
 import { hqAccess, leadsFor } from './leads.js';
-import { cubbiesChanged } from '../ws/handlers/cubbies.js';
+import { hqChanged } from './views.js';
 
 export const MESSAGE_TTL = 24 * 60 * 60 * 1000;
 type Held = HQMessage & { managerId: string; owner: string };
@@ -78,32 +78,25 @@ export function sendManagerMessage(ctx: Ctx, c: Client, leadId: string, text: un
   const access = accessOnHQ(ctx, c);
   if (access.mine) throw Error('Only HQ managers can send a held message');
   const lead = leadsFor(ctx, access.owner, false).find(l => l.id === leadId);
-  if (!lead || (!lead.mac && (!lead.cubby?.interior || !lead.floorId))) throw Error('No connected HQ lead');
+  if (!lead) throw Error('No connected HQ lead');
   const item = messages(ctx).send(access.owner, c.accountId!, ctx.accounts.get(c.accountId!)!.name, leadId, text);
   // No connector call: expiry only republishes the private projections.
   const timer = setTimeout(() => {
-    messages(ctx).sweep(); cubbiesChanged(ctx);
+    messages(ctx).sweep(); hqChanged(ctx);
     setTimeout(() => { messages(ctx).sweep(); }, MESSAGE_TTL).unref();
   }, MESSAGE_TTL); timer.unref();
-  cubbiesChanged(ctx); return item;
+  hqChanged(ctx); return item;
 }
 export function declineManagerMessage(ctx: Ctx, c: Client, id: string) {
   const access = accessOnHQ(ctx, c);
   if (!access.mine) throw Error('Only the owner can decide');
-  messages(ctx).decide(id, access.owner, 'declined'); cubbiesChanged(ctx);
+  messages(ctx).decide(id, access.owner, 'declined'); hqChanged(ctx);
 }
-export function messageLeads(ctx: Ctx, c: Client, owner: string, leads: HQLead[], onHQ: boolean): HQLead[] {
+export function messageLeads(ctx: Ctx, c: Client, owner: string, leads: HQLead[]): HQLead[] {
   return leads.map(lead => {
-    const ids = [lead.id, ...lead.mac && lead.departmentIndex === undefined && lead.floorId ? [...ctx.cubbies.records.rows.values()]
-      .filter(r => r.owner === owner && r.floorId === lead.floorId).map(r => `cubby:${r.id}`) : []];
-    const items = ids.flatMap(id => messages(ctx).visible(owner, c.accountId!, id));
-    if (onHQ) return { ...lead, messages: items };
-    if (!ctx.hq.owns(c.accountId)) return lead;
-    const waiting = items.filter(i => i.state === 'waiting');
-    return { ...lead, messageBadge: messageBadge(waiting) };
+    const ids = lead.departmentIndex === undefined && lead.floorId
+      ? [lead.id, ...ctx.ownerAppearance.messageLeads(owner, lead.floorId)]
+      : [lead.id];
+    return { ...lead, messages: ids.flatMap(id => messages(ctx).visible(owner, c.accountId!, id)) };
   });
-}
-export function messageBadge(items: HQMessage[]) {
-  const waiting = items.filter(i => i.state === 'waiting');
-  return waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'message' : 'messages'} from ${[...new Set(waiting.map(i => i.manager))].join(', ')}` : undefined;
 }

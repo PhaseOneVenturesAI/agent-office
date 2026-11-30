@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import type { OwnerColor } from '../../../shared/personal-agents/appearance';
 import type { HQLead } from '../../../shared/protocol/hq';
 import type { WorkHelper } from '../../../shared/protocol/live-work';
-import { PersonalHelper } from '../cubbies/personal-agents/helper';
-import { PersonalNameplate } from '../cubbies/personal-agents/nameplate';
-import { disposeTree, factoryMachine, Face } from '../cubbies/props';
+import { PersonalHelper } from '../../world/personal-agents/helper';
+import { PersonalNameplate } from '../../world/personal-agents/nameplate';
+import { disposeTree, factoryMachine, Face } from '../../world/office/display-props';
 import { hqDeclutter } from './plates';
 import { mesh, toon } from '../../world/toon';
 import { taskBoard } from './task-board';
 
-/** Activity-specific plates, without changing the legacy cubby helper's status semantics. */
+/** Activity and status labels for linked helpers. */
 class WorkBot extends PersonalHelper {
   private workPlate = new PersonalNameplate(1.55);
   constructor(helper: WorkHelper, color: OwnerColor) {

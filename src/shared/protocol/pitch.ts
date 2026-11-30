@@ -21,14 +21,14 @@ export interface PitchView {
   project?: string;
   displayFloorId?: string;
   readOnly?: boolean;
-  cubbyId: string; floorId: string; computerId: string; pitch: Pitch; notice?: { requestId: string; text: string };
+  publicationId: string; floorId: string; computerId: string; pitch: Pitch; notice?: { requestId: string; text: string };
 }
 export interface PitchVerdictMessage extends PitchStamp { pieceId: string; version: string }
-export type PitchVerdictClientMsg = { t: 'pitch.verdict'; cubbyId: string; floorId: string } & PitchVerdictMessage;
+export type PitchVerdictClientMsg = { t: 'pitch.verdict'; publicationId: string; floorId: string } & PitchVerdictMessage;
 export type PitchAction = { t: 'pitch.action'; project: string; version: string; action: 'pick' | 'ok' | 'decline'; id: string };
 export type PitchClientMsg = PitchVerdictClientMsg | PitchAction | { t: 'pitch.start'; project: string; department: number };
 export type PitchServerMsg = { t: 'pitch'; view?: PitchView }
   | { t: 'pitch.started'; project: string; department: string; leadId: string }
   | { t: 'pitch.ready'; project: string; projectTitle?: string; department: string; version: string; projectIndex: number; floorId: string };
 export const PITCH_LIMITS = { pieces: 4, slides: 24, ads: 8, images: 34, ownerImageBytes: 32 * 1024 * 1024, note: 1000, feedbackBytes: 64 * 1024 } as const;
-export const pitchImageUrl = (cubbyId: string, hash: string) => `/api/pitch/${encodeURIComponent(cubbyId)}/images/${hash}`;
+export const pitchImageUrl = (publicationId: string, hash: string) => `/api/pitch/${encodeURIComponent(publicationId)}/images/${hash}`;

@@ -1,15 +1,17 @@
+import { tmpdir } from 'node:os';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { OWNER_PALETTE, savedOwnerColor, defaultOwnerColor, isOwnerColor, personalRole, personalName, helperName, outfitFor } from '../src/shared/personal-agents/appearance.js';
-import { CubbyRecords } from '../src/server/cubbies/records.js';
-import { snapshot } from '../src/server/cubbies/snapshot.js';
+import { OwnerAppearance } from '../src/server/hq/owner-appearance.js';
+import { snapshot } from '../src/server/hq/snapshot.js';
 import { Worker } from '../src/client/world/character/worker.js';
-import { PersonalPerson } from '../src/client/features/cubbies/personal-agents/person.js';
-import { PersonalHelper } from '../src/client/features/cubbies/personal-agents/helper.js';
+import { PersonalPerson } from '../src/client/world/personal-agents/person.js';
+import { PersonalHelper } from '../src/client/world/personal-agents/helper.js';
 
 const color = '#0f7a6b';
 test('owner palette is closed and defaults are stable across accounts and reloads', () => {
@@ -48,22 +50,28 @@ test('roles select approved outfits, with a plain fallback and main-lead default
   assert.equal(personalName(' Jonathan Diaz ', 'Plimbo', 'Marketing'), "Jonathan's · Plimbo Marketing");
   assert.equal(helperName('codex', 'Fix checkout'), 'Codex · Fix checkout');
 });
-test('saved account colour migrates, persists across cubbies, and rolls back', t => {
-  const dir = mkdtempSync(path.join(import.meta.dirname, '.personal-records-'));
+test('saved account colours migrate once and survive an Office restart', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const rows = [0, 1].map(slot => ({ id: `c${slot}`, floorId: `f${slot}`, owner: 'alice', nodeId: `n${slot}`, slot, leadName: 'Nova', look: { skin: 0, hair: 0, style: 0 }, ownerColor: 'arbitrary' }));
-  writeFileSync(path.join(dir, 'cubbies.json'), JSON.stringify(rows));
-  const records = new CubbyRecords(dir, true);
-  assert.equal(records.color('alice'), defaultOwnerColor('alice'));
-  const undo = records.setColor('alice', color);
-  assert.ok([...records.rows.values()].every(r => r.ownerColor === color));
-  undo(); assert.equal(records.color('alice'), defaultOwnerColor('alice'));
-  rows.forEach(r => r.ownerColor = '#1f8a7a');
-  writeFileSync(path.join(dir, 'cubbies.json'), JSON.stringify(rows));
-  assert.equal(new CubbyRecords(dir, true).color('alice'), color, 'saved teal retains its selected swatch');
-  records.setColor('alice', color); records.save();
-  const restored = new CubbyRecords(dir, true);
-  assert.ok([...restored.rows.values()].every(r => r.ownerColor === color));
+  const legacy = path.join(dir, 'cubbies.json');
+  const rows = [
+    { id: 'c0', floorId: 'f0', owner: 'jonathan', ownerColor: '#1e40c8' },
+    { id: 'c1', floorId: 'f1', owner: 'jonathan', ownerColor: '#0f7a6b' },
+    { id: 'c2', floorId: 'f2', owner: 'other', ownerColor: '#1f8a7a' },
+    { id: 'c3', floorId: 'f3', owner: 'fallback', ownerColor: 'arbitrary' },
+  ];
+  writeFileSync(legacy, JSON.stringify(rows));
+  const migrated = new OwnerAppearance(dir);
+  assert.equal(migrated.color('jonathan'), '#1e40c8');
+  assert.equal(migrated.color('other'), '#0f7a6b');
+  for (const account of ['fallback', 'unknown']) assert.equal(migrated.color(account), defaultOwnerColor(account));
+  assert.equal(readFileSync(legacy, 'utf8'), JSON.stringify(rows));
+  assert.equal(statSync(path.join(dir, 'owner-appearance.json')).mode & 0o777, 0o600);
+  assert.equal(migrated.messageFloor('cubby:c1', 'jonathan'), 'f1');
+  assert.equal(migrated.messageFloor('cubby:c1', 'other'), undefined);
+  writeFileSync(legacy, 'unreadable after migration');
+  assert.equal(new OwnerAppearance(dir).color('jonathan'), '#1e40c8');
+  assert.deepEqual(new OwnerAppearance(dir).messageLeads('jonathan', 'f1'), ['cubby:c1']);
 });
 test('snapshot keeps bounded role metadata without forwarding arbitrary fields', () => {
   const agent = { id: 'marketing', tool: 'Claude', role: 'lead', department: 'Marketing', harnessRole: 'lead', leadTitle: 'Marketing lead', status: 'working', secret: 'no' };

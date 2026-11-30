@@ -54,7 +54,7 @@ export function pumpkinSpots(): Spot[] {
   return spots;
 }
 
-/** Where the gravestones stand, on the lawn west of the office (clear of the cubby hall), facing its windows. */
+/** Where the gravestones stand, on the lawn west of the office, facing its windows. */
 export const GRAVES: [x: number, z: number, kind: number][] = [
   [-25.2, -3.4, 0],
   [-25.4, -0.4, 1],

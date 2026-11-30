@@ -20,7 +20,7 @@ export function installLitePitch(net: Net) {
     section.replaceChildren(h('h2', {}, `${v.pitch.department} pitch · ${v.pitch.status === 'ready' ? 'ready to pitch' : 'building'}`),
       h('p', {}, `${v.pitch.lead} · ${v.pitch.version}`), h('ul', {}, ...v.pitch.pieces.map(p => {
         const img = p.image ?? p.images[0];
-        return h('li', {}, img ? h('img', { src: pitchImageUrl(v.cubbyId, img.hash), alt: p.title }) : null,
+        return h('li', {}, img ? h('img', { src: pitchImageUrl(v.publicationId, img.hash), alt: p.title }) : null,
           h('h3', {}, p.title), h('p', {}, p.notes.join('\n')), h('p.pitch-stamp', {}, p.stamp ? `${verdictLabel(p.stamp.verdict)}${p.stamp.note ? ` — ${p.stamp.note}` : ''}` : 'Awaiting your verdict'),
           h('button.btn', { onclick: () => openPitchPiece({ send: m => net.send(m) }, p.id) }, 'Open / large view'),
           h('div.pitch-actions', {}, ...([['approve', 'Approve'], ['change', 'Change…'], ['drop', 'Drop']] as const).map(([verdict, label]) =>

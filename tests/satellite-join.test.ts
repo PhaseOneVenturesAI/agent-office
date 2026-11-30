@@ -17,8 +17,8 @@ test('default join emits only its ordinary presence hello', { timeout: 5000 }, a
   } finally { ws.close(); await new Promise<void>((r) => server.close(() => r())); }
 });
 
-test('retired commands fail clearly before local reads or network access', () => {
-  for (const args of [['join', '--cubbies'], ['join', '--lead-bridge'], ['join', '--hq'], ['join', '--owner-key', 'ignored'], ['cubby', 'wait'], ['cubby', 'reply'], ['cubby', 'devices'], ['cubby', 'devices', 'approve', 'old-code']]) {
+test('retired join flags fail clearly before local reads or network access', () => {
+  for (const args of [['join', '--cubbies'], ['join', '--lead-bridge'], ['join', '--hq'], ['join', '--owner-key', 'ignored']]) {
     const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server/cli.ts', ...args], { encoding: 'utf8' });
     assert.equal(result.status, 2, result.stderr);
     assert.match(result.stderr, /removed: use `agent-office link <url>`/);

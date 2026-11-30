@@ -1,6 +1,4 @@
 import { hq } from '../../features/hq/world';
-import { interiorLights } from './interior-lights';
-import { exteriorClearance } from './exterior-clearance';
 import * as THREE from 'three';
 import type { WallRect } from '../../../shared/decor';
 import type { FloorPalette } from '../../../shared/floors';
@@ -18,7 +16,6 @@ import { green, tee } from '../../features/golf/world';
 import { stack } from '../stack';
 import { tower } from '../tower';
 import { hoop } from '../../features/basketball/world';
-import { cubbyHall } from '../../features/cubbies/hall';
 import { launched } from '../../features/drafts/launched';
 import { kitchen } from '../kitchen';
 import { signs } from '../desksigns';
@@ -47,8 +44,6 @@ function floorPlan() {
     stack,
     rugs,
     nightLights,
-    interiorLights,
-    exteriorClearance,
     walls,
     balcony,
     tee,
@@ -71,7 +66,6 @@ function floorPlan() {
     plants,
     lamps,
     wing,
-    cubbyHall,
     signs,
     loft,
     meetingRoom,

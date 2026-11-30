@@ -18,8 +18,8 @@ export function passTalk(ctx: Ctx, c: Client, id: string) {
   const item = messages(ctx).waiting(id, c.accountId!);
   let leadId = item.lead;
   if (leadId.startsWith('cubby:')) {
-    const room = ctx.cubbies.records.rows.get(leadId.slice(6));
-    const lead = room && room.owner === c.accountId && leadsFor(ctx, c.accountId!, true).find(l => l.mac && l.floorId === room.floorId && l.departmentIndex === undefined);
+    const floor = ctx.ownerAppearance.messageFloor(leadId, c.accountId!);
+    const lead = floor && leadsFor(ctx, c.accountId!, true).find(l => l.floorId === floor && l.departmentIndex === undefined);
     if (!lead) throw Error('Link this project on your Mac before passing on its message');
     leadId = lead.id;
   }

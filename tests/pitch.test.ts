@@ -1,4 +1,3 @@
-import { legacyCubby } from './support/legacy-cubby.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
@@ -6,15 +5,11 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { cleanPitch, pitchUrl, pitchImages } from '../src/shared/pitch/clean.js';
 import { localPitch } from '../src/server/cubbies/local/pitch.js';
-import { Cubbies } from '../src/server/cubbies/index.js';
-import { Nodes } from '../src/server/nodes.js';
-import { pitchChanged } from '../src/server/ws/handlers/pitch.js';
-import { pitchImageRoute } from '../src/server/http/routes/pitch-images.js';
 import { PitchStore } from '../src/server/pitch/store.js';
 import { PITCH_LIMITS } from '../src/shared/protocol/pitch.js';
 import { DRAFT_LIMITS } from '../src/shared/protocol/drafts.js';
 import { cleanImage } from '../src/server/drafts/image-format.js';
-import { png, socket, imageFrames, pngChunk } from './support/draft-board.js';
+import { png, imageFrames, pngChunk } from './support/draft-board.js';
 const raw = () => ({ department: 'Marketing', lead: 'Plimbo Marketing lead', version: 'v3', status: 'ready', pieces: [
   { id: 'home', kind: 'site', title: 'Home page', url: 'https://example.com', image: 'pitch/home.png', notes: ['Review this'] },
   { id: 'video', kind: 'video', title: 'Explainer', youtube: 'dQw4w9WgXcQ', image: 'pitch/home.png' },
@@ -59,57 +54,7 @@ test('local pitch refuses aliases, traversal, oversized records, unclean metadat
   rmSync(file); writeFileSync(path.join(dir, 'private.json'), JSON.stringify(raw())); symlinkSync(path.join(dir, 'private.json'), file); assert.throws(() => localPitch(dir));
   rmSync(path.join(dir, '.agent-office'), { recursive: true }); mkdirSync(path.join(dir, 'alias')); symlinkSync(path.join(dir, 'alias'), path.join(dir, '.agent-office')); assert.throws(() => localPitch(dir));
 });
-test('legacy publications retain owner-only delivery, chunked images and authenticated image endpoint', t => {
-  const dir = files(t); let c!: Cubbies;
-  const nodes = new Nodes(dir, () => c?.refresh()); t.after(() => nodes.close());
-  c = new Cubbies(dir, true, nodes, id => id, id => id === 'floor', () => {});
-  const a = legacyCubby(c, 'floor', 'alice', 0, 'Lead', {} as any), ws = socket();
-  nodes.attach(ws as any, a.token); ws.frame({ t: 'hello', host: 'private', providers: [] });
-  ws.frame({ t: 'cubby.hello', floorId: 'floor', computerId: 'computer-alice', computerName: 'Computer' });
-  const p = localPitch(dir).pitch!, image = [...localPitch(dir).images.values()][0];
-  ws.frame({ t: 'cubby.snapshot', floorId: 'floor', observedAt: Date.now(), agents: [], plan: [], needsYou: [], pitch: p });
-  c.knock('floor', 'bob', a.id, 'bob-browser'); c.admit('floor', 'alice', a.id, 'bob', true);
-  assert.equal(c.state('floor', 'bob', 'bob-browser').cubbies[0].watching, true);
-  assert.ok(c.pitchView('floor', 'alice')); assert.equal(c.pitchView('floor', 'bob'), undefined);
-  assert.equal(c.pitchView('floor', 'alice')!.pitch.pieces[0].image, undefined);
-  imageFrames('floor', image).forEach(f => ws.frame(f)); assert.ok(c.pitchView('floor', 'alice')!.pitch.pieces[0].image);
-  assert.equal(c.pitchImage(a.id, 'bob', image.meta.hash), undefined); assert.ok(c.pitchImage(a.id, 'alice', image.meta.hash));
-  const alice = { accountId: 'alice' }, bob = { accountId: 'bob' }, frames: any[] = [];
-  const ctx: any = { cubbies: c, clients: new Map([['a', alice], ['b', bob]]), floorOf: () => ({ id: 'floor' }), sendTo: (client: any, msg: any) => frames.push({ client, msg }) };
-  pitchChanged(ctx); assert.equal(frames.find(f => f.client === alice).msg.view.readOnly, true); assert.equal(frames.find(f => f.client === bob).msg.view, undefined);
-  const statuses: number[] = [], res: any = { writeHead: (code: number) => statuses.push(code), end() {} };
-  for (const id of ['bob', 'alice']) pitchImageRoute.handle(ctx, { res, path: `/api/pitch/${a.id}/images/${image.meta.hash}`, session: { account: { id } } } as any);
-  assert.deepEqual(statuses, [404, 200]);
-  const off = new Cubbies(dir, false, nodes, id => id, () => true, () => {}); assert.equal(off.pitchView('floor', 'alice'), undefined);
-});
-
-for (const reason of ['disconnect', 'record', 'floor', 'account', 'not-admitted', 'floor-image-cleanup']) {
-  test(`pitch rows and images are released on ${reason}`, t => {
-    const dir = files(t); let c!: Cubbies, floor = true, account = true;
-    const nodes = new Nodes(dir, () => c?.refresh()); t.after(() => nodes.close());
-    c = new Cubbies(dir, true, nodes, id => account ? id : undefined, () => floor, () => {});
-    const a = legacyCubby(c, 'floor', 'alice', 0, 'Lead', {} as any), ws = socket();
-    nodes.attach(ws as any, a.token); ws.frame({ t: 'hello', host: 'private', providers: [] });
-    ws.frame({ t: 'cubby.hello', floorId: 'floor', computerId: 'computer-alice' });
-    const { pitch, images } = localPitch(dir), image = [...images.values()][0];
-    ws.frame({ t: 'cubby.snapshot', floorId: 'floor', observedAt: Date.now(), agents: [], plan: [], needsYou: [], pitch });
-    imageFrames('floor', image).forEach(f => ws.frame(f));
-    const store = (c as any).pitches as PitchStore;
-    assert.ok(store.image(a.id, image.meta.hash));
-    if (reason === 'disconnect') ws.close();
-    if (reason === 'record') c.records.rows.delete(a.id);
-    if (reason === 'floor' || reason === 'floor-image-cleanup') floor = false;
-    if (reason === 'account') account = false;
-    if (reason === 'not-admitted') (c as any).live.get(a.id).admitted = false;
-    if (reason === 'floor-image-cleanup') c.dropDraftImages('floor');
-    else if (reason !== 'disconnect') c.refresh();
-    // Inspect storage as well as access control: hiding a stale row would still pin its memory.
-    assert.equal(store.view(a.id, 'floor', 'computer-alice'), undefined);
-    assert.equal(store.image(a.id, image.meta.hash), undefined);
-  });
-}
-
-test('owner image budget spans cubbies, refuses extra images and releases capacity on removal', () => {
+test('owner image budget spans Mac publications, refuses extra images and releases capacity on removal', () => {
   const store = new PitchStore(), count = PITCH_LIMITS.ownerImageBytes / DRAFT_LIMITS.imageBytes;
   const images = Array.from({ length: count + 1 }, (_, i) => {
     const data = Buffer.alloc(DRAFT_LIMITS.imageBytes - 57, i);
@@ -117,7 +62,7 @@ test('owner image budget spans cubbies, refuses extra images and releases capaci
   });
   const publication = (start: number, end: number) => ({ ...raw(), pieces: [{ id: 'slides', kind: 'slides', title: 'Slides', images: images.slice(start, end).map(i => i.meta) }] });
   store.publish('a', 'alice', publication(0, 8)); store.publish('b', 'alice', publication(8, images.length));
-  const upload = (id: string, i: number) => imageFrames('floor', images[i]).map(f => store.accept(id, f));
+  const upload = (id: string, i: number) => imageFrames(images[i]).map(f => store.accept(id, f));
   for (let i = 0; i < count; i++) assert.equal(upload(i < 8 ? 'a' : 'b', i).at(-1), true);
   assert.ok(upload('b', count).every(v => !v)); assert.equal(store.image('b', images[count].meta.hash), undefined);
   assert.equal(store.view('b', 'floor', 'computer')!.pitch.pieces[0].images.length, count - 8);
@@ -126,9 +71,9 @@ test('owner image budget spans cubbies, refuses extra images and releases capaci
   store.drop('a'); assert.equal(upload('b', count).at(-1), true, 'dropped rows release the budget');
 });
 
-test('unfinished image chunks count toward the owner budget across cubbies', () => {
+test('unfinished image chunks count toward the owner budget across publications', () => {
   const store = new PitchStore(), image = cleanImage(png), data = 'A'.repeat(DRAFT_LIMITS.chunk);
-  // 34 simultaneous references per cubby can otherwise retain more than the owner budget.
+  // 34 simultaneous references per publication can otherwise retain more than the owner budget.
   const metas = Array.from({ length: 34 }, (_, i) => ({ ...image.meta, hash: i.toString(16).padStart(64, '0') }));
   const pitch = { ...raw(), pieces: [
     { id: 'home', kind: 'site', title: 'Home', image: metas[0] }, { id: 'video', kind: 'video', title: 'Video', image: metas[1] },

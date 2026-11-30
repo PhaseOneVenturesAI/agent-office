@@ -19,7 +19,7 @@ export function openPitchPiece(deps: ReviewDeps, pieceId: string, initial = 0, a
   const nav = h('div.pitch-actions');
   let index = initial, busy = false, closed = false, pending = '', timer: ReturnType<typeof setTimeout> | undefined;
   let currentImage = '';
-  const piece = () => store.pitch?.cubbyId === view.cubbyId && store.pitch?.pitch.version === view.pitch.version
+  const piece = () => store.pitch?.publicationId === view.publicationId && store.pitch?.pitch.version === view.pitch.version
     ? store.pitch.pitch.pieces.find(p => p.id === pieceId) : undefined;
   const paint = () => {
     const p = piece();
@@ -34,7 +34,7 @@ export function openPitchPiece(deps: ReviewDeps, pieceId: string, initial = 0, a
     const img = images[index], imageKey = img?.hash ?? 'empty';
     if (imageKey !== currentImage) {
       currentImage = imageKey;
-      figure.replaceChildren(img ? h('img', { src: pitchImageUrl(view.cubbyId, img.hash), alt: p.title, referrerpolicy: 'no-referrer' }) : h('p', {}, 'No preview image published yet.'));
+      figure.replaceChildren(img ? h('img', { src: pitchImageUrl(view.publicationId, img.hash), alt: p.title, referrerpolicy: 'no-referrer' }) : h('p', {}, 'No preview image published yet.'));
     }
     nav.replaceChildren();
     if (images.length > 1) {
@@ -46,13 +46,13 @@ export function openPitchPiece(deps: ReviewDeps, pieceId: string, initial = 0, a
     for (const b of actions.querySelectorAll('button')) b.disabled = busy || !!pending;
   };
   const send = async (verdict: Verdict) => {
-    const p = piece(), cb = store.cubbies.cubbies.find(c => c.id === view.cubbyId && c.mine);
+    const p = piece();
     if (!p || view.readOnly || busy || pending) return;
     const text = note.value.trim();
     if (verdict === 'change' && !text) { status.textContent = 'Add a note so your lead knows what to change.'; note.focus(); return; }
     busy = true; paint();
     try {
-      const payload = { cubbyId: view.cubbyId, floorId: view.floorId, computerId: view.computerId, version: view.pitch.version,
+      const payload = { publicationId: view.publicationId, floorId: view.floorId, computerId: view.computerId, version: view.pitch.version,
         pieceId, verdict, ...(text ? { note: text } : {}), requestId: crypto.randomUUID(), at: Date.now() };
       if (closed || !piece() || store.me.account?.name !== account || store.pitch?.computerId !== view.computerId) return;
       pending = payload.requestId; status.textContent = 'Sending to your computer…';

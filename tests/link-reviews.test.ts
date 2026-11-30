@@ -1,3 +1,4 @@
+import { OwnerAppearance } from '../src/server/hq/owner-appearance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, symlinkSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { leadsFor } from '../src/server/hq/leads.js';
 import { LeadTalk } from '../src/server/link/talk.js';
 import { MacConnector } from '../src/server/hq/local/connector.js';
 import { macSignature } from '../src/server/hq/wire.js';
-import { cubbyKey } from '../src/server/cubbies/wire.js';
+import { macTokenHash } from '../src/server/hq/wire.js';
 import { localPitch } from '../src/server/cubbies/local/pitch.js';
 import { localDesign } from '../src/server/cubbies/local/design.js';
 import { macSnapshot } from '../src/server/hq/local/snapshot.js';
@@ -61,11 +62,13 @@ test('account owner alone reviews draft cards and pitches; forged manager, cowor
 });
 test('old held cubby message resolves to the linked project; only owner passes; offline never marks it passed', t => {
   const f = setup(t);
-  f.ctx.cubbies.records.rows.set('old-room', { id: 'old-room', floorId: 'plimbo', owner: 'owner' } as any);
+  writeFileSync(path.join(f.home, 'server/cubbies.json'), JSON.stringify([{ id: 'old-room', floorId: 'plimbo', owner: 'owner', ownerColor: '#1e40c8' }]));
+  f.ctx.ownerAppearance = new OwnerAppearance(path.join(f.home, 'server'));
+  assert.equal(f.talkView().ownerColor, '#1e40c8');
   const held = messages(f.ctx).send('owner','manager','Ivan','cubby:old-room','Please check');
   for (const role of ['manager','coworker']) assert.throws(() => passTalk(f.ctx, f.client(role), held.id), /Only the owner/);
   const owner = f.client('owner');
-  const visible = messageLeads(f.ctx, owner, 'owner', leadsFor(f.ctx, 'owner', true), true);
+  const visible = messageLeads(f.ctx, owner, 'owner', leadsFor(f.ctx, 'owner', true));
   assert.ok(visible.some(l => l.mac && l.messages?.some(m => m.id === held.id)), 'old held message stays visible on its linked lead');
   passTalk(f.ctx, owner, held.id);
   const msg = f.reply(); assert.deepEqual(msg.target, { project: 'Plimbo' });
@@ -91,7 +94,7 @@ test('real lead.send frames pass the authenticated link, persist on the Mac and 
   const draft = f.reply(); connector.receive(JSON.stringify(draft));
   assert.equal(existsSync(path.join(f.project, '.agent-office/feedback.json')), false, 'no review before authenticated ready');
   const ready = { t: 'hq.ready' as const, computerId: f.config.computerId, owner: 'owner', floor: 'hq', connection: 'one' };
-  connector.receive(JSON.stringify({ ...ready, signature: macSignature(cubbyKey('token'), ready) }));
+  connector.receive(JSON.stringify({ ...ready, signature: macSignature(macTokenHash('token'), ready) }));
   connector.receive(JSON.stringify(draft)); await flush();
   pitchHandlers['pitch.verdict'](f.ctx, owner, { ...f.review(), verdict: 'change', note: 'More contrast' });
   const verdict = f.reply(); connector.receive(JSON.stringify(verdict)); await flush();

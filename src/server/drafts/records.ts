@@ -1,18 +1,17 @@
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, chmodSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanDraftName, type Launched } from '../../shared/protocol/drafts.js';
 import { cleanDraftBoards } from './boards.js';
 export interface DraftRecord { id: string; name: string; owner: string; createdAt: number; kickedOffAt?: number; launched?: Launched }
 export class DraftRecords {
   readonly rows = new Map<string, DraftRecord>();
-  private file: string;
   constructor(dir: string, enabled: boolean) {
-    this.file = path.join(dir, 'drafts.json');
-    if (!existsSync(this.file)) return;
-    const saved = JSON.parse(readFileSync(this.file, 'utf8'));
+    const file = path.join(dir, 'drafts.json');
+    if (!existsSync(file)) return;
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (!Array.isArray(saved) || saved.length > 1536) throw Error('Invalid draft records');
     for (const r of saved) {
-      if (!enabled && !r?.launched) continue; // Public Design books survive switching private cubbies off.
+      if (!enabled && !r?.launched) continue; // Public Design books survive hiding private legacy drafts.
       if (!r || typeof r.id !== 'string' || !/^draft-[a-z0-9-]{1,34}$/.test(r.id) ||
         typeof r.owner !== 'string' || !/^[\w-]{1,128}$/.test(r.owner) || !cleanDraftName(r.name) ||
         !Number.isSafeInteger(r.createdAt) || this.rows.has(r.id)) throw Error('Invalid draft record');
@@ -27,11 +26,5 @@ export class DraftRecords {
       }
       this.rows.set(r.id, row);
     }
-  }
-  save() {
-    mkdirSync(path.dirname(this.file), { recursive: true });
-    writeFileSync(this.file + '.tmp', JSON.stringify([...this.rows.values()]), { mode: 0o600 });
-    chmodSync(this.file + '.tmp', 0o600);
-    renameSync(this.file + '.tmp', this.file);
   }
 }

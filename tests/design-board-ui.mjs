@@ -1,4 +1,4 @@
-// The design board (cubbies step 5) in a real browser: the actual main.ts and lite.ts, with a draft's
+// The design board in a real browser: the actual main.ts and lite.ts, with a draft's
 // Ideas and Screens cards served through the client's own message path (a routed WebSocket) and their
 // images through page.route from small PNGs made here. No server. Checks the image is drawn on the
 // wall's card, E on a card opens it, feedback is signed with this browser's owner key (verified here
@@ -10,7 +10,7 @@
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 
@@ -64,11 +64,6 @@ const sent = [];
 let socket = null;
 page.on('pageerror', (e) => errors.push(e.message));
 
-let fingerprint = '';
-let publicKey = '';
-const look = { skin: 2, hair: 4, style: 1 };
-const interior = (lamp = 'working') => ({ computerId: 'fixture-computer', computerName: 'Mac mini', leadName: 'Nova', look, ownerDevices: [{ fingerprint, label: 'Mac', addedAt: 1 }], deviceRequests: [], agents: [{ id: 'lead', tool: 'Claude', role: 'lead', task: 'Lead', branch: 'main', status: 'working' }], plan: [], needsYou: [], chat: [], observedAt: 1, lamp });
-const cubbies = (lamp = 'working', it = interior(lamp)) => ({ enabled: true, floorId: 'draft-1', setupAllowed: true, cubbies: [{ id: 'cub-me', slot: 0, ownerName: 'Jordan Fixture', mine: true, lamp, working: 1, interior: it }] });
 const t0 = Date.now() - 3 * 60 * 60_000;
 const boards = (extra = {}) => ({
   ideas: [
@@ -87,7 +82,7 @@ const boards = (extra = {}) => ({
   brand: { name: 'Kindly', tagline: 'Your family’s week, in one calm place', colors: ['#ef476f', '#ffd166', '#06d6a0', '#118ab2', '#2b2d42'] },
   ...extra,
 });
-const here = (b = boards(), extra = {}) => ({ id: 'draft-1', name: 'Kindly', createdAt: 1, cubbyId: 'cub-me', leadName: 'Nova', online: true, boards: b, designers: 1, ...extra });
+const here = (b = boards(), extra = {}) => ({ id: 'draft-1', name: 'Kindly', createdAt: 1, leadName: 'Nova', online: true, boards: b, ...extra });
 const drafts = (h) => ({ enabled: true, canStart: true, ...(h ? { here: h } : {}) });
 const push = (m) => socket.send(JSON.stringify(m));
 
@@ -155,7 +150,6 @@ try {
     await page.waitForTimeout(250);
   };
 
-  push({ t: 'cubbies', state: cubbies() });
   push({ t: 'drafts', state: drafts(here()) });
   await page.waitForFunction(() => window.__office.scene.getObjectByName('drafts')?.visible);
   // Images in (the missing one falls back to its text card).
@@ -260,7 +254,6 @@ try {
   await phone.goto(`${origin}/lite`);
   await phone.waitForFunction(() => window.__lite?.net.up);
   await phone.evaluate(() => { const s = window.__lite.store; s.floor = 'draft-1'; s.emit('floor'); });
-  push({ t: 'cubbies', state: cubbies() });
   push({ t: 'drafts', state: drafts(here(withNote)) });
   await phone.waitForSelector('#btn-board:not(.hidden)');
   await phone.locator('#btn-board').click();

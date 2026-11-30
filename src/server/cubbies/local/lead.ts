@@ -6,14 +6,12 @@ import { jsonFile, nativeEnv, run, type Run } from './io.js';
 import { alive } from './lock.js';
 import { processes, type ProcessScan } from './processes.js';
 
-export const CODEX_BLOCKER = 'Codex desktop chat is unavailable: this connector has no supported connection to the existing desktop lead. Continue in that conversation locally; no second lead was started.';
 export const APPROVAL_NOTICE = 'Native permission approval needs your local Claude terminal. Resume the same session locally to review it; Office cannot approve tools.';
 export class LeadError extends Error {}
 export interface Lead {
   send(text: string, signal: AbortSignal): Promise<string>;
   stop(): Promise<void>;
   readonly busy: boolean;
-  readonly blocker?: string;
 }
 export function claudeSessionFile(config: LocalConfig): string | undefined {
   for (const root of config.roots) {
@@ -51,11 +49,9 @@ export class NativeLead implements Lead {
   private cancel?: () => void;
   private running = false;
   get busy() { return this.running; }
-  get blocker() { return this.config.provider === 'codex' ? CODEX_BLOCKER : undefined; }
   constructor(private config: LocalConfig, private scan: () => Promise<ProcessScan> = () => processes(config.roots), private execute: Run = run) {}
 
   async send(text: string, signal: AbortSignal): Promise<string> {
-    if (this.blocker) throw new LeadError(this.blocker);
     if (this.running) throw new LeadError('Project lead is busy');
     this.running = true;
     try {
@@ -69,8 +65,8 @@ export class NativeLead implements Lead {
       if (signal.aborted) throw new LeadError('Turn cancelled');
       if (!scan.complete) throw new LeadError('Cannot verify whether the local lead is busy; process inspection is unavailable');
       if (sessionBusy(this.config)) throw new LeadError('Selected lead is open in another native terminal or desktop; close that session before connecting chat');
-      // Conservative: a live same-provider project session owns its native terminal.
-      if (scan.processes.some((p) => p.tool === this.config.provider)) throw new LeadError('Project lead is busy in a local terminal; no concurrent session was started');
+      // Conservative: a live Claude project session owns its native terminal.
+      if (scan.processes.some((p) => p.tool === 'claude')) throw new LeadError('Project lead is busy in a local terminal; no concurrent session was started');
       const existing = claudeSessionFile(this.config);
       if (!existing && !this.config.fresh) throw new LeadError('Selected native session is missing or archived in this account profile; no new lead was created');
       const args = ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',

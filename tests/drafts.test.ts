@@ -1,5 +1,4 @@
 import { legacyDraft } from './support/legacy-draft.js';
-import { legacyCubby } from './support/legacy-cubby.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,12 +8,10 @@ import path from 'node:path';
 import { Building } from '../src/server/building.js';
 import { Drafts } from '../src/server/drafts/index.js';
 import { Nodes } from '../src/server/nodes.js';
-import { Cubbies } from '../src/server/cubbies/index.js';
+import { OwnerAppearance } from '../src/server/hq/owner-appearance.js';
 import { floorHelpers } from '../src/server/office/floors.js';
 import { messaging } from '../src/server/office/messaging.js';
 import { onConnection } from '../src/server/ws/connection.js';
-import { draftsHandlers } from '../src/server/ws/handlers/drafts.js';
-import { cubbiesChanged } from '../src/server/ws/handlers/cubbies.js';
 import { floorHandlers } from '../src/server/ws/handlers/floors.js';
 import { dispatch } from '../src/server/ws/dispatch.js';
 import { floorParam } from '../src/server/http/routes/files.js';
@@ -29,21 +26,20 @@ function socket() {
     close() { this.readyState = 3; for (const fn of events.get('close') ?? []) fn(); },
   };
 }
-function fixture(t: any, enabled = true, starters: string | undefined = ' Alice, CAROL ') {
+function fixture(t: any, enabled = true) {
   const dir = mkdtempSync(path.join(tmpdir(), 'office-drafts-'));
   const building = new Building(dir, dir);
   const names: Record<string, string> = { alice: 'Alice', bob: 'Bob', carol: 'Carol' };
-  const drafts = new Drafts(dir, enabled, starters, id => names[id], building);
+  const drafts = new Drafts(dir, enabled, id => names[id], building);
   const ctx = { building, drafts, floors: new Map(), clients: new Map(), accounts: { get: (id: string) => names[id] ? { id, name: names[id] } : undefined, seen() {} },
     meOf: (id: string) => ({ admin: id !== 'alice' }),
     goToFloor(c: any, f: any) { c.peer.floor = f.id; },
     toLobby(c: any) { delete c.peer.floor; }, pumpQueues() {},
   } as unknown as Ctx;
   Object.assign(ctx, messaging(ctx), floorHelpers(ctx));
-  const nodes = new Nodes(dir, () => ctx.cubbies?.refresh());
+  const nodes = new Nodes(dir, () => {});
   ctx.nodes = nodes;
-  ctx.cubbies = new Cubbies(dir, enabled, nodes, id => names[id], id => ctx.floors.has(id), () => cubbiesChanged(ctx), Date.now,
-    id => building.list().find(d => d.id === id)?.draft ? drafts.records.rows.get(id)?.owner ?? '' : undefined);
+  ctx.ownerAppearance = new OwnerAppearance(dir);
   ctx.openFloor = (def) => {
     const f: any = { id: def.id, def, info: () => ({ id: def.id, name: def.name }), shutdown: async () => {}, arrived() {}, workers: { wakeAll() {} } };
     ctx.floors.set(f.id, f); return f;
@@ -100,31 +96,18 @@ test('welcome and URL arrival never expose a private floor or another person’s
   assert.equal(ws.sent.at(-1).peer.floor, undefined);
 });
 
-test('one owner cubby supplies private boards and designers, retains boards asleep, and never persists them', t => {
+test('legacy draft ownership stays private and server execution stays closed', t => {
   const f = fixture(t), alice = f.client('alice'), bob = f.client('bob');
-  const def = legacyDraft(f.drafts, f.building, f.dir, 'Secret', 'alice'); f.ctx.openFloor(def); alice.peer.floor = def.id;
-  const setup = legacyCubby(f.ctx.cubbies, def.id, 'alice', 0, 'Nova', {} as any);
-  const ws = socket(); f.nodes.attach(ws as any, setup.token);
-  ws.frame({ t: 'hello', host: 'private', providers: [] });
-  ws.frame({ t: 'cubby.hello', floorId: def.id, computerId: 'computer-alice', computerName: 'Mac mini' });
-  const boards = { ideas: [], decisions: ['PRIVATE decision'], plan: ['PRIVATE plan'], screens: [{ id: 'private-screen', title: 'PRIVATE screen', status: 'review', feedback: [] }], brand: { name: 'PRIVATE brand', colors: ['#aabbcc'] } };
-  ws.frame({ t: 'cubby.snapshot', floorId: def.id, observedAt: Date.now(), agents: [{ id: 'designer', role: 'builder', tool: 'codex', task: 'Design', branch: '', status: 'working', designer: true }], plan: [], needsYou: [], draft: boards });
-  const here = f.drafts.state(def.id, 'alice', f.ctx.cubbies).here!;
-  assert.deepEqual(here.boards, boards); assert.equal(here.designers, 1); assert.equal(here.online, true);
-  assert.equal(here.leadName, 'Nova'); assert.equal(here.cubbyId, setup.id);
-  assert.deepEqual(f.ctx.cubbies.state(def.id, 'bob').cubbies, []);
-  assert.equal(f.ctx.cubbies.draftBoards(setup.id, 'bob'), undefined);
-  assert.equal(f.drafts.state(def.id, 'bob', f.ctx.cubbies).here, undefined);
-  assert.ok(alice.ws.sent.some((m: any) => m.t === 'drafts' && m.state.here?.boards.decisions[0] === 'PRIVATE decision'));
-  assert.doesNotMatch(JSON.stringify(bob.ws.sent), /PRIVATE|draft-secret|Nova/);
-  for (const file of ['cubbies.json', 'drafts.json', 'floors.json']) assert.doesNotMatch(readFileSync(path.join(f.dir, file), 'utf8'), /PRIVATE/);
-  ws.close();
-  assert.equal(f.drafts.state(def.id, 'alice', f.ctx.cubbies).here!.online, false);
-  assert.deepEqual(f.drafts.state(def.id, 'alice', f.ctx.cubbies).here!.boards, boards);
+  const def = legacyDraft(f.drafts, f.building, f.dir, 'Secret', 'alice');
+  f.ctx.openFloor(def); alice.peer.floor = def.id;
+  const reloaded = new Drafts(f.dir, true, id => f.names[id], f.building);
+  assert.equal(reloaded.state(def.id, 'alice').here?.name, 'Secret');
+  assert.equal(reloaded.state(def.id, 'bob').here, undefined);
   for (const type of ['worker.spawn', 'station.prompt', 'queue.add', 'queue.retry', 'queue.limit', 'meeting.start']) {
     dispatch(f.ctx, alice, { t: type } as any);
     assert.match(alice.ws.sent.at(-1).text, /runs on your computer/);
   }
+  assert.doesNotMatch(JSON.stringify(bob.ws.sent), /Secret/);
 });
 
 test('Building opens a real draft Floor with idle server agents; disabled restarts leave it closed', async t => {
@@ -139,7 +122,7 @@ test('Building opens a real draft Floor with idle server agents; disabled restar
   assert.deepEqual(floor.workers.list(), []); assert.deepEqual(floor.queue.state().tasks, []);
   assert.equal(floor.github.issues.fetchedAt, 0); assert.equal(floor.github.pulls.fetchedAt, 0);
   await floor.shutdown(); f.ctx.floors.clear();
-  f.ctx.drafts = new Drafts(f.dir, false, 'Alice', x => f.names[x], f.building);
+  f.ctx.drafts = new Drafts(f.dir, false, x => f.names[x], f.building);
   await openFloors(f.ctx, 0);
   assert.equal(f.ctx.floors.size, 0);
 });

@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configure, persistSelection } from '../src/server/cubbies/local/config.js';
+import { projectScope } from '../src/server/cubbies/local/config.js';
 import { projectLock } from '../src/server/cubbies/local/lock.js';
 import { nativeEnv } from '../src/server/cubbies/local/io.js';
 
 const session = '12345678-1234-1234-1234-123456789abc';
 function fixture(t: any) {
-  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'cubby-config-')));
+  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'link-local-config-')));
   const project = path.join(home, 'repo'), worktree = path.join(home, 'worktree'), common = path.join(project, '.git');
   mkdirSync(common, { recursive: true }); mkdirSync(worktree);
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -18,31 +18,6 @@ function fixture(t: any) {
   const registry = (entry: any) => { const dir = path.join(home, 'Documents/AgentHarness'); mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, 'projects.json'), JSON.stringify({ projects: { Example: { path: project, ...entry } } })); };
   return { home, project, worktree, execute, registry };
 }
-
-test('registry maps native Codex thread UUID; computer identity stable, historical lead ignored, conflicts rejected', async (t) => {
-  const f = fixture(t); f.registry({ leadThreadId: session, historicalLead: { providerSessionId: 'old' }, localState: 'present' });
-  const a = await configure({ floor: 'floor', project: f.project }, f.home, f.execute);
-  const b = await configure({ floor: 'floor', project: f.project }, f.home, f.execute);
-  assert.equal(a.session, session); assert.equal(a.provider, 'codex'); assert.equal(a.computerId, b.computerId);
-  assert.deepEqual(a.roots, [f.project, f.worktree]);
-  await assert.rejects(configure({ floor: 'floor', project: f.project, provider: 'claude' }, f.home, f.execute), /conflict/);
-  await assert.rejects(configure({ floor: 'floor', project: f.project, newLead: true }, f.home, f.execute), /conflict/);
-  f.registry({ localState: 'archived', leadThreadId: session });
-  await assert.rejects(configure({ floor: 'floor', project: f.project }, f.home, f.execute), /archived/);
-  f.registry({ historicalLead: { providerSessionId: session }, localState: 'present' });
-  await assert.rejects(configure({ floor: 'floor', project: f.project, provider: 'claude', newLead: true }, f.home, f.execute), /no confirmed active lead/);
-});
-
-test('new lead requires explicit local authorization and persists one UUID/account per project', async (t) => {
-  const f = fixture(t);
-  await assert.rejects(configure({ floor: 'f', project: f.project, provider: 'claude' }, f.home, f.execute), /existing/);
-  const a = await configure({ floor: 'f', project: f.project, provider: 'claude', newLead: true, profile: 'phase-one' }, f.home, f.execute);
-  const release = projectLock(a.state); persistSelection(a); release();
-  const b = await configure({ floor: 'f', project: f.project }, f.home, f.execute);
-  assert.equal(a.session, b.session); assert.equal(b.executable, 'claude-phase-one'); assert.equal(b.fresh, true);
-  await assert.rejects(configure({ floor: 'f', project: f.project, profile: 'personal' }, f.home, f.execute), /profile/);
-  const record = JSON.parse(readFileSync(path.join(a.state, 'session.json'), 'utf8')); assert.equal(record.authorizedNew, true);
-});
 
 test('project lock excludes another connector, recovers dead PID and releases only its owner marker', (t) => {
   const f = fixture(t), state = path.join(f.home, 'state');
@@ -69,6 +44,8 @@ test('the harness registry is read from ~/Documents/GitHub/AgentHarness, falling
   const dir = path.join(f.home, 'Documents/GitHub/AgentHarness'); mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'projects.json'), JSON.stringify({ projects: { Example: { path: f.project, leadThreadId: session } } }));
   assert.equal(registryFile(f.home), path.join(dir, 'projects.json'), 'new location wins once it exists');
-  const c = await configure({ floor: 'floor', project: f.project }, f.home, f.execute);
-  assert.equal(c.provider, 'codex', 'the entry comes from the new registry');
+  const scope = await projectScope(f.project, f.execute);
+  assert.deepEqual(scope.roots, [f.project, f.worktree]);
+  assert.equal(scope.branches.get(f.worktree), 'feature');
+  await assert.rejects(projectScope(f.worktree, f.execute), /repository\/worktree root/);
 });

@@ -12,7 +12,7 @@ import { activityOffice } from './support/hq-activity.js';
 import { MacConnector } from '../src/server/hq/local/connector.js';
 import { configureMac } from '../src/server/hq/local/config.js';
 import { macSignature } from '../src/server/hq/wire.js';
-import { cubbyKey } from '../src/server/cubbies/wire.js';
+import { macTokenHash } from '../src/server/hq/wire.js';
 import type { Activity } from '../src/server/link/activity.js';
 
 function directory(t: any) {
@@ -159,7 +159,7 @@ test('connector sends activity only after signed admission, and stops sending on
   const frame = { t: 'hq.activity' as const, target: { cofounder: true as const }, helpers: [] };
   connector.connected(f => { sent.push(f); }); assert.equal(connector.sendActivity(frame), false);
   const ready = { t: 'hq.ready' as const, computerId: config.computerId, owner: 'owner', floor: 'hq', connection: 'fresh' };
-  connector.receive(JSON.stringify({ ...ready, signature: macSignature(cubbyKey(token), ready) }));
+  connector.receive(JSON.stringify({ ...ready, signature: macSignature(macTokenHash(token), ready) }));
   await Promise.resolve(); connector.sendActivity(frame); assert.equal(sent.at(-1).t, 'hq.activity');
   connector.disconnected(); assert.equal(connector.sendActivity(frame), false);
 });
