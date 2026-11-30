@@ -19,7 +19,7 @@ import { STUDIO_KICKOFF_MS } from '../src/shared/protocol/drafts.js';
 import type { ProjectResult } from '../src/shared/protocol/studio.js';
 import { imageFrames, png } from './support/draft-board.js';
 import { studioFixture } from './support/studio.js';
-function command(f: ReturnType<typeof fixture>, help = 'usage: new-project [--path PATH] [--department {Marketing}] [--json] name') {
+function command(f: ReturnType<typeof fixture>, help = 'usage: new-project [--path PATH] [--department {Marketing}] [--json] name', failStart = false) {
   const bin = path.join(f.home, 'Documents/GitHub/AgentHarness/bin/agent-harness'), calls = path.join(f.home, 'calls.jsonl');
   mkdirSync(path.dirname(bin), { recursive: true });
   writeFileSync(bin, `#!${process.execPath}
@@ -41,6 +41,7 @@ if (args[0] === 'office-requests') {
 }
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
 if (args[1] === '--help') { console.log(${JSON.stringify(help)}); process.exit(0); }
+if (${failStart}) { console.error('Private B9 diagnostics'); process.exit(17); }
 const [, name, option, folder] = args, key = name.toLowerCase().replaceAll(' ', '-');
 const ids = { t3ProjectId: 'project-' + key, t3ThreadId: 'thread-' + key };
 if (option === '--path') {
@@ -89,6 +90,13 @@ test('B9 help gate checks all flags before any project mutation', async t => {
   const projects = new LinkProjects(f.config, r => results.push(r), async () => assert.fail('mutation'), async () => assert.fail('app'));
   await projects.receive({ t: 'project.new', id: frame().id, name: 'New' });
   assert.equal(results[0].detail, B9_REQUIRED); assert.equal(existsSync(path.join(f.home, 'Documents/GitHub/New')), false);
+});
+test('an installed B9 that fails to start a T3 lead reports the operation failure', async t => {
+  const f = fixture(t);
+  command(f, undefined, true);
+  await assert.rejects(startT3Project(f.config, 'New', path.join(f.home, 'Documents/GitHub/New')), {
+    message: 'AgentHarness could not register the T3 lead. Check the project on your Mac before retrying.',
+  });
 });
 test('B9 New, Add and department use exact argv, private link registry records T3 ids', async t => {
   const f = fixture(t), calls = command(f), results: any[] = [];
