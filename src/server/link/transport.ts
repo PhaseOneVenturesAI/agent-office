@@ -39,7 +39,7 @@ export async function cachedAccess(origin: string, home = os.homedir()): Promise
   try { return (await accessHeaders(origin)).headers; } catch { return {}; }
 }
 export type ConnectionResult = { access?: boolean; connected?: boolean; revoked?: boolean; reason?: string };
-export function connection(origin: string, token: string, name: string, headers: Record<string, string>, connector: MacConnector, signal: AbortSignal): Promise<ConnectionResult> {
+export function connection(origin: string, token: string, name: string, headers: Record<string, string>, connector: MacConnector, signal: AbortSignal, onOpen?: () => void): Promise<ConnectionResult> {
   return new Promise(resolve => {
     const ws = nodeSocket(origin.replace(/^http/, 'ws'), token, headers);
     let ended = false, connected = false, ping: NodeJS.Timeout | undefined;
@@ -49,7 +49,7 @@ export function connection(origin: string, token: string, name: string, headers:
     };
     const abort = () => finish(); signal.addEventListener('abort', abort, { once: true });
     ws.on('open', () => {
-      if (ended) return; connected = true;
+      if (ended) return; connected = true; onOpen?.();
       ws.send(JSON.stringify({ t: 'hello', name, host: '', platform: process.platform, cpus: 0, memGB: 0, providers: [] }));
       connector.connected(frame => { if (ended || ws.readyState !== 1 || ws.bufferedAmount >= 128 * 1024) return false; ws.send(JSON.stringify(frame)); return true; }, name);
       ping = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping' })); }, 15_000);
