@@ -3,14 +3,33 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { b9FailureCode } from './owner-stage-errors.mjs';
+import { projectId, runtimeMode, threadId } from './owner-stage-fixtures.mjs';
 
 const [mode, ...args] = process.argv.slice(2);
-const { OWNER_STAGE_ROOT: root, OWNER_STAGE_PROJECT: studio, OWNER_STAGE_REPO: repo, OWNER_STAGE_MANIFEST: manifest } = process.env;
+const { OWNER_STAGE_ROOT: root, OWNER_STAGE_PROJECT: studio, OWNER_STAGE_REPO: repo } = process.env;
 assert.ok(root && /^office-owner-e2e-[A-Za-z0-9]+$/.test(path.basename(root)), 'Use the staging runner to create an isolated home');
 assert.equal(process.env.HOME, path.join(root, 'link-home'));
 const git = (...argv) => execFileSync('/usr/bin/git', argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const origin = `https://github.com/${repo}`;
 const bare = path.join(root, 'kickoff.git');
+
+async function studioRequest(method, params) {
+  const url = new URL(process.env.OWNER_STAGE_RELAY);
+  assert.ok(url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port && url.pathname === '/mcp'
+    && !url.username && !url.password && !url.search && !url.hash, 'Expected the staging relay');
+  const state = path.join(process.env.HOME, '.agent-office/link/t3-oauth.json');
+  const { accessToken } = JSON.parse(readFileSync(state, 'utf8'));
+  assert.ok(/^[a-f0-9-]{36}$/.test(accessToken), 'Expected a disposable relay key');
+  try {
+    const response = await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(55_000),
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    const { result } = await response.json();
+    if (response.ok && result) return result;
+  } catch { /* B9 receives a fixed error and no HTTP or subprocess diagnostics. */ }
+  throw Error('The staging T3 relay could not complete the Studio request');
+}
 
 if (mode === 'office') {
   const { Accounts } = await import('../../dist/server/server/accounts.js');
@@ -44,17 +63,21 @@ if (mode === 'office') {
   process.once('SIGTERM', async () => { await office.shutdown(); process.exit(0); });
   console.log(`STAGE_ORIGIN=http://127.0.0.1:${office.server.address().port}`);
 } else if (mode === 'b9') {
-  assert.equal(args[0], 'new-project');
+  const help = args.length === 2 && args[0] === 'new-project' && args[1] === '--help';
+  if (!help) assert.deepEqual(args, ['new-project', path.basename(studio), '--path', studio, '--json']);
   const script = path.join(process.env.HOME, 'Documents/GitHub/AgentHarness/new_project.py');
-  const result = spawnSync('python3', [script, ...args.slice(1)], { encoding: 'utf8', timeout: 110_000 });
-  if (result.status) {
-    let failure;
-    try { failure = JSON.parse(result.stdout); } catch { /* Some failures happen before Python can print JSON. */ }
-    const detail = failure?.error ?? result.stderr?.trim() ?? 'B9 did not complete';
-    writeFileSync(path.join(root, 'b9-failure.txt'), `${failure?.attempted ?? 'B9'}\n${detail.slice(0, 650)}`, { mode: 0o600 });
+  const result = spawnSync('python3', [script, ...args.slice(1)], { encoding: 'utf8', timeout: 110_000, killSignal: 'SIGKILL' });
+  if (result.status === 0 && help) process.stdout.write(result.stdout);
+  else {
+    let payload;
+    try { payload = JSON.parse(result.stdout); } catch { /* Handled as an invalid or failed response below. */ }
+    if (result.status === 0 && payload?.ok === true && projectId(payload.t3ProjectId) && threadId(payload.t3ThreadId)) {
+      process.stdout.write(JSON.stringify({ t3ProjectId: payload.t3ProjectId, t3ThreadId: payload.t3ThreadId }));
+    } else {
+      writeFileSync(path.join(root, 'b9-failure-code'), `${b9FailureCode(result)}\n`, { mode: 0o600 });
+      process.exitCode = 1;
+    }
   }
-  process.stdout.write(result.stdout ?? '');
-  process.exitCode = result.status ?? 1;
 } else if (mode === 'gh') {
   const [command, action, target, dest] = args;
   if (command === 'repo' && action === 'create') {
@@ -74,31 +97,20 @@ if (mode === 'office') {
     console.log('[]');
   } else process.exitCode = 1;
 } else if (mode === 't3') {
-  // The installed B9 calls these two native operations. Restrict them to one disposable
-  // project, then record IDs for the MCP relay, which rejects writes to every other thread.
+  // B9 keeps its CLI contract. The parent owns T3 mutations and their cleanup journal.
   assert.equal(realpathSync(process.cwd()), studio);
   const [command, action] = args;
-  const native = process.env.OWNER_STAGE_T3_BIN;
-  const base = process.env.OWNER_STAGE_T3_BASE;
-  assert.ok(path.isAbsolute(native) && path.isAbsolute(base));
   if (command === 'project' && action === 'add') {
     assert.deepEqual(args, ['project', 'add', studio]);
-    writeFileSync(manifest, JSON.stringify({ projectAttempted: true }), { mode: 0o600, flag: 'wx' });
-    const output = execFileSync(native, ['project', 'add', '--base-dir', base, studio], { encoding: 'utf8', timeout: 45_000 });
-    const id = output.trim().match(/^Added project ([\w-]+) /)?.[1];
-    assert.ok(id, 'Expected a newly registered staging project');
-    writeFileSync(manifest, JSON.stringify({ projectId: id }), { mode: 0o600 });
-    process.stdout.write(output);
+    const result = await studioRequest('owner-stage/studio-project');
+    assert.ok(projectId(result.projectId), 'Expected the registered staging project');
+    process.stdout.write(JSON.stringify({ projectId: result.projectId }));
   } else if (command === 'thread' && action === 'start') {
-    const saved = JSON.parse(readFileSync(manifest, 'utf8'));
-    const title = args[3];
-    assert.equal(title, `${path.basename(studio)} · Lead`);
+    const title = `${path.basename(studio)} · Lead`;
     assert.deepEqual(args, ['thread', 'start', '--title', title, '--provider', 'claudeAgent', '--model', 'claude-opus-5-5', '--json', studio, '-']);
     writeFileSync(path.join(studio, 'AGENTS.md'), '# Disposable Office staging project\n\nA test will forward Studio and main lead prompts here. Reply briefly. Leave work to the test harness. Keep all actions in this disposable folder and do not contact other threads, start workers, make network requests, or publish anything.\n', { flag: 'wx' });
-    const output = execFileSync(native, ['thread', 'start', '--base-dir', base, ...args.slice(2)], { encoding: 'utf8', input: readFileSync(0, 'utf8'), timeout: 45_000 });
-    const { threadId } = JSON.parse(output);
-    assert.match(threadId, /^[\w.:%-]{1,256}$/);
-    writeFileSync(manifest, JSON.stringify({ ...saved, lead: threadId }), { mode: 0o600 });
-    process.stdout.write(output);
+    const result = await studioRequest('owner-stage/studio-thread', { message: readFileSync(0, 'utf8') });
+    assert.ok(threadId(result.threadId) && result.runtimeMode === runtimeMode, 'Expected a verified staging thread');
+    process.stdout.write(JSON.stringify({ threadId: result.threadId }));
   } else process.exitCode = 1;
 } else throw Error('Unknown staging child process');

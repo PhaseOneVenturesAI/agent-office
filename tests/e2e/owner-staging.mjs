@@ -5,20 +5,23 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { floorDefinitions, leadNames, manager, owner, repoRoot, stageOffice, until } from './owner-stage.mjs';
+import { b9FailureLine, safeDiagnostic } from './owner-stage-errors.mjs';
+import { runtimeMode } from './owner-stage-fixtures.mjs';
+import { handleInterrupts, onceAsync } from './owner-stage-lifecycle.mjs';
+import { retryT3Cleanup } from './owner-stage-t3.mjs';
+import { floorDefinitions, leadNames, manager, owner, repoRoot, stageOffice, until as poll } from './owner-stage.mjs';
 
-const out = path.join(repoRoot, '.paradev/shots-e2e-owner', new Date().toISOString().replace(/[:.]/g, '-'));
-mkdirSync(out, { recursive: true });
-const report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim(), cases: [], cleanup: 'pending' };
 const scenarios = [
   'Five owner lead statuses', 'HQ chat round trip', 'Main lead question and hand', 'Studio to public repository floor',
   'Four Mac plan rows and stale readings', 'Portfolio details, working glow, department hand', 'Owner phone view', 'Team and repository floors',
 ];
 const selected = new Set(process.env.OFFICE_STAGE_CASE ? process.env.OFFICE_STAGE_CASE.split(',').map(Number) : []);
-assert.ok([...selected].every(n => Number.isInteger(n) && n >= 1 && n <= 8), 'Choose scenario numbers from 1 to 8');
 const included = id => !selected.size || selected.has(id);
 const wait = { timeout: 25_000 };
-let stage, browser, desktop, phone, managerPhone;
+let out, report, signal, stageReady, browserReady, stage, browser, desktop, phone, managerPhone;
+const until = (description, check, timeout) => poll(description, check, timeout, signal);
+const errorLocation = error => error?.stack?.match(/owner-staging\.mjs:\d+:\d+/)?.[0];
+const saveReport = () => writeFileSync(path.join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
 const scene = page => page.evaluate(() => {
   const o = window.__office;
   const active = object => { for (let it = object; it; it = it.parent) if (!it.visible) return false; return !!object; };
@@ -47,7 +50,7 @@ function wireFrames(page) {
     socket.on('framereceived', ({ payload }) => {
       try {
         const m = JSON.parse(payload.toString());
-        if (['floor.enter', 'gong', 'drafts.kicked', 'project.result'].includes(m.t)) frames.push({ t: m.t, floor: m.floor?.id ?? m.floorId ?? m.floor, detail: m.detail, ok: m.ok });
+        if (['floor.enter', 'gong', 'drafts.kicked', 'project.result'].includes(m.t)) frames.push({ t: m.t, floor: m.floor?.id ?? m.floorId ?? m.floor, ok: m.ok });
       } catch { /* Binary frames are unrelated to these observations. */ }
     });
   });
@@ -61,9 +64,9 @@ async function account(name, lite) {
   assert.ok(login.ok(), `Could not sign in the local ${name} account (${login.status()})`);
   const page = await context.newPage();
   page.stageErrors = [];
-  page.on('pageerror', error => page.stageErrors.push(error.message));
+  page.on('pageerror', error => page.stageErrors.push(safeDiagnostic(error.message)));
   page.on('response', res => {
-    if (res.status() >= 400 && new URL(res.url()).origin === stage.origin) page.stageErrors.push(`${res.status()} ${new URL(res.url()).pathname}`);
+    if (res.status() >= 400 && new URL(res.url()).origin === stage.origin) page.stageErrors.push(safeDiagnostic(`${res.status()} ${new URL(res.url()).pathname}`));
   });
   page.setDefaultTimeout(wait.timeout);
   await page.addInitScript(name => {
@@ -153,6 +156,7 @@ async function faceLead(name, departmentIndex, side = 0) {
 }
 
 async function testCase(id, run, failurePage = desktop) {
+  signal.throwIfAborted();
   if (!included(id)) return;
   const row = { id, scenario: scenarios[id - 1], result: 'PASS', evidence: [] };
   report.cases.push(row);
@@ -170,15 +174,16 @@ async function testCase(id, run, failurePage = desktop) {
   };
   try { row.observed = await run(shots); }
   catch (error) {
-    row.result = 'FAIL'; row.reason = error.message.slice(0, 850);
-    row.location = error.stack?.split('\n').find(line => line.includes('/owner-staging.mjs:'))?.trim();
-    if (failurePage) {
+    row.result = signal.aborted ? 'BLOCKED' : 'FAIL';
+    row.reason = safeDiagnostic((signal.aborted ? signal.reason : error).message);
+    row.location = errorLocation(error);
+    if (failurePage && !signal.aborted) {
       try { await shots(failurePage, 'failure'); } catch { /* Keep the first failure as the result. */ }
       await failurePage.keyboard.press('Escape').catch(() => {});
     }
   }
-  writeFileSync(path.join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`${row.result} ${id}. ${row.scenario}${row.reason ? ` (${row.reason.split('\n')[0]})` : ''}`);
+  saveReport();
+  console.log(`${row.result} ${id}. ${row.scenario}${row.reason ? ` (${row.reason})` : ''}`);
 }
 
 const statusFromT3 = t => t.pendingRequestCount ? 'Waiting'
@@ -205,11 +210,18 @@ const raised = (page, name, department) => page.evaluate(({ name, department }) 
 }, { name, department });
 
 async function run() {
-  stage = await stageOffice({ needsScratch: [2, 3, 6, 7].some(included) });
+  stageReady = stageOffice({ needsScratch: [2, 3, 6, 7].some(included), needsDepartment: [6, 7].some(included), signal,
+    async closeBrowser() { await (await browserReady?.catch(() => undefined))?.close(); } });
+  stage = await stageReady;
+  signal.throwIfAborted();
   console.log('Local office and staging link pairing are ready');
+  report.t3RuntimeModes = stage.t3.modes();
   const executablePath = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const graphics = process.arch === 'arm64' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : ['--enable-unsafe-swiftshader'];
-  browser = await chromium.launch({ executablePath, headless: true, env: stage.env, args: [...graphics, '--disable-background-networking'] });
+  browserReady = chromium.launch({ executablePath, headless: true, env: stage.env,
+    handleSIGINT: false, handleSIGTERM: false, args: [...graphics, '--disable-background-networking'] });
+  browser = await browserReady;
+  signal.throwIfAborted();
   desktop = await account(owner, false);
   await desktop.goto(`${stage.approveUrl}&3d=1`);
   await dialog(desktop, 'Approve Mac link').getByRole('button', { name: 'Approve', exact: true }).click();
@@ -252,21 +264,22 @@ async function run() {
   }, phone);
 
   await testCase(2, async shots => {
-    assert.ok(stage.scratch, `Disposable T3 lead unavailable. ${stage.scratchError ?? ''}`);
+    assert.ok(stage.scratch, 'Disposable T3 lead unavailable');
     const talk = await talkDesktop();
     await send(talk, `Disposable Agent Office test. Reply with exactly ${chatMarker}. Use no tools.`);
     await talk.locator('.talk-line.assistant').getByText(chatMarker, { exact: true }).waitFor({ timeout: 70_000 });
-    const { items } = await stage.t3.read(stage.scratch.threadId, 12);
+    const { thread, items } = await stage.t3.read(stage.scratch.threadId, 12);
+    assert.equal(thread.runtimeMode, runtimeMode, 'The disposable chat lead must require approval');
     assert.ok(items.some(i => i.type === 'user_message' && i.text?.includes(chatMarker) && i.text.includes('[From Jonathan in the office]')));
     assert.ok(items.some(i => i.type === 'assistant_message' && i.text?.trim() === chatMarker));
     await shots(desktop, 'hq-chat-replied');
     await closeDialog(desktop, 'Lead chat');
     await dialog(desktop, 'HQ portfolio').waitFor({ state: 'visible', timeout: 3000 }).then(() => closeDialog(desktop, 'HQ portfolio'), () => {});
-    return 'Owner input, exact T3 prompt and T3 reply matched the displayed conversation.';
+    return { chat: 'Owner input, exact T3 prompt and T3 reply matched the displayed conversation.', runtimeMode: thread.runtimeMode };
   });
 
   await testCase(6, async shots => {
-    assert.ok(stage.scratch && stage.department, `Disposable T3 leads unavailable. ${stage.scratchError ?? ''}`);
+    assert.ok(stage.scratch && stage.department, 'Disposable T3 leads unavailable');
     // A short, tool-free subscription turn lasting longer than the link's three-second draft poll.
     await aim(desktop, -5, 6, -5, -13, .12);
     await stage.t3.send(stage.scratch.threadId, 'Disposable staging task. With no tools, output the integers from 1 through 500 in order with one integer per line. Nothing else.');
@@ -289,7 +302,7 @@ async function run() {
   });
 
   await testCase(7, async shots => {
-    assert.ok(stage.scratch && stage.department, `Disposable T3 leads unavailable. ${stage.scratchError ?? ''}`);
+    assert.ok(stage.scratch && stage.department, 'Disposable T3 leads unavailable');
     assert.equal(phone.viewportSize().width, 400);
     await gotoLiteFloor(phone, hq);
     assert.match(await phone.locator('.lite-leads li').first().innerText(), /^Cofounder · /);
@@ -313,7 +326,7 @@ async function run() {
   }, phone);
 
   await testCase(3, async shots => {
-    assert.ok(stage.scratch, `Disposable T3 lead unavailable. ${stage.scratchError ?? ''}`);
+    assert.ok(stage.scratch, 'Disposable T3 lead unavailable');
     await pending(stage.scratch, () => stage.t3.send(stage.scratch.threadId, askForColor), async () => {
       await until('the main lead’s T3 needs line and raised hand', async () => (await project(desktop, stage.talkName))?.needs?.items.includes('Needs your answer in T3') && await raised(desktop, stage.talkName));
       await faceLead(stage.talkName);
@@ -360,8 +373,10 @@ async function run() {
     await create.getByRole('button', { name: 'New project', exact: true }).click();
     const draft = await until('the owner to arrive in the private Studio', async () => {
       const failure = desktop.framesSeen.find(f => f.t === 'project.result' && f.ok === false);
-      const b9 = path.join(stage.root, 'b9-failure.txt');
-      if (failure) throw Error(failure.detail + (existsSync(b9) ? `\n${readFileSync(b9, 'utf8')}` : ''));
+      if (failure) {
+        const b9 = path.join(stage.root, 'b9-failure-code');
+        throw Error(existsSync(b9) ? b9FailureLine(readFileSync(b9, 'utf8').trim()) : 'STUDIO_CREATE_FAILED The staging office could not create the Studio draft.');
+      }
       return desktop.evaluate(name => {
         const s = window.__office.store;
         return s.drafts.here?.name === name && s.drafts.canKickoff ? s.floor : undefined;
@@ -370,9 +385,9 @@ async function run() {
     assert.ok((await floors(desktop)).some(f => f.id === draft && f.draft));
     assert.ok(!(await floors(managerPhone)).some(f => f.id === draft || f.name === stage.studioName));
     assert.equal(await managerPhone.getByRole('button', { name: 'New project', exact: true }).count(), 0);
-    const { lead } = stage.t3.saved();
-    assert.ok(lead, 'B9 should register a T3 lead');
-    const studioPrompt = await until('the Studio prompt in T3', async () => (await stage.t3.read(lead, 30)).items.some(i => i.type === 'user_message' && i.text?.includes("You are Jonathan's Studio lead")));
+    const lead = stage.t3.thread('studio');
+    assert.ok(lead?.runtimeMode === runtimeMode, 'B9 should register an approval-required T3 lead');
+    const studioPrompt = await until('the Studio prompt in T3', async () => (await stage.t3.read(lead.threadId, 30)).items.some(i => i.type === 'user_message' && i.text?.includes("You are Jonathan's Studio lead")));
     assert.ok(studioPrompt);
     await shots(managerPhone, 'manager-without-draft');
     await aim(desktop, 10.4, 7.5, -5, -5, -.04);
@@ -391,7 +406,7 @@ async function run() {
     await until('Studio lights to rise and covered desks to appear', async () => {
       const frames = desktop.framesSeen.slice(from);
       const failure = frames.find(f => f.t === 'project.result' && f.ok === false);
-      if (failure) throw Error(failure.detail);
+      if (failure) throw Error('STUDIO_OPEN_FAILED The staging office could not open the repository floor.');
       const current = await scene(desktop);
       return frames.some(f => f.t === 'drafts.kicked' && f.floor === draft) && current.studio && current.desks > covered.desks && current.lights > covered.lights * 1.5;
     }, 90_000);
@@ -406,7 +421,7 @@ async function run() {
     await newFloor.locator('.new-tag').filter({ hasText: /^New$/ }).first().waitFor();
     await shots(desktop, 'new-floor-badge');
     await closeDialog(desktop, 'Elevator');
-    return { draftPrivate: true, studioPromptInT3: true, coveredDesks: covered.desks, kickoffLit: true, eventOrder, github: 'local create and clone fixture' };
+    return { draftPrivate: true, studioPromptInT3: true, runtimeMode: lead.runtimeMode, coveredDesks: covered.desks, kickoffLit: true, eventOrder, github: 'local create and clone fixture' };
   });
 
   await testCase(5, async shots => {
@@ -445,31 +460,67 @@ async function run() {
   });
 }
 
-try { await run(); }
-catch (error) {
-  report.startupError = error.message.slice(0, 850);
-  console.error(error.stack?.split('\n').slice(0, 6).join('\n'));
-  if (desktop) {
-    report.browser = await desktop.evaluate(() => ({ path: location.pathname, title: document.title, floor: window.__office?.store.floor,
-      dialogs: [...document.querySelectorAll('[role=dialog]')].map(el => el.getAttribute('aria-label')) })).catch(() => undefined);
-    report.browserErrors = desktop.stageErrors.slice(0, 8);
-    for (const width of [1280, 400]) {
-      await desktop.setViewportSize({ width, height: width === 400 ? 844 : 800 }).catch(() => {});
-      await desktop.screenshot({ path: path.join(out, `startup-${width}.png`), timeout: 6000 }).catch(() => {});
-    }
-  }
+function recordCleanupFailure(error) {
+  report.cleanup = safeDiagnostic(error.message);
+  report.cleanupManifest = error.cleanupManifest;
+  if (!signal.aborted) process.exitCode = 1;
 }
-finally {
-  try { await browser?.close(); }
-  finally {
-    try { await stage?.close(); report.cleanup = stage ? 'closed browser, stopped office/link, archived scratch threads and removed disposable workspace' : 'setup cleaned up'; }
-    catch (error) { report.cleanup = error.message; process.exitCode = 1; }
+
+async function main() {
+  assert.ok([...selected].every(n => Number.isInteger(n) && n >= 1 && n <= 8), 'Choose scenario numbers from 1 to 8');
+  out = path.join(repoRoot, '.paradev/shots-e2e-owner', new Date().toISOString().replace(/[:.]/g, '-'));
+  mkdirSync(out, { recursive: true, mode: 0o700 });
+  report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim(), cases: [], cleanup: 'pending' };
+  // Setup tears down its partial resources before rejecting. A completed setup hands
+  // the same disposer to both the signal handler and the normal exit path.
+  const cleanup = onceAsync(async () => (await stageReady?.catch(() => undefined))?.close());
+  const interrupts = handleInterrupts(cleanup);
+  signal = interrupts.signal;
+  try { await run(); }
+  catch (error) {
+    const reason = signal.aborted ? signal.reason : error;
+    report.startupError = safeDiagnostic(reason?.message ?? reason);
+    report.startupLocation = errorLocation(error);
+    if (error?.cleanupManifest) recordCleanupFailure(error);
+    console.error(report.startupError);
+    if (desktop && !signal.aborted) {
+      const view = await desktop.evaluate(() => ({ path: location.pathname, title: document.title, floor: window.__office?.store.floor,
+        dialogs: [...document.querySelectorAll('[role=dialog]')].map(el => el.getAttribute('aria-label')) })).catch(() => undefined);
+      if (view) report.browser = { path: safeDiagnostic(view.path), title: safeDiagnostic(view.title), floor: safeDiagnostic(view.floor), dialogs: view.dialogs.map(safeDiagnostic) };
+      report.browserErrors = desktop.stageErrors.slice(0, 8);
+      for (const width of [1280, 400]) {
+        await desktop.setViewportSize({ width, height: width === 400 ? 844 : 800 }).catch(() => {});
+        await desktop.screenshot({ path: path.join(out, `startup-${width}.png`), timeout: 6000 }).catch(() => {});
+      }
+    }
+  } finally {
+    try { await cleanup(); }
+    catch (error) { recordCleanupFailure(error); }
+    if (report.cleanup === 'pending') report.cleanup = stage
+      ? 'Closed browser, stopped office/link, archived disposable threads and removed staged projects and workspace.'
+      : 'Cleaned up partial setup.';
+    if (stage) report.t3RuntimeModes = stage.t3.modes();
+    if (report.cleanupManifest) console.error(`Retained cleanup manifest: ${report.cleanupManifest}`);
     for (const [index, scenario] of scenarios.entries()) {
       if (included(index + 1) && !report.cases.some(row => row.id === index + 1)) report.cases.push({ id: index + 1, scenario, result: 'BLOCKED', evidence: [], reason: report.startupError ?? 'A prerequisite did not finish' });
     }
     report.cases.sort((a, b) => a.id - b.id);
-    writeFileSync(path.join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+    saveReport();
     console.log(`Evidence: ${path.relative(repoRoot, out)}`);
-    if (report.startupError || report.cases.some(c => c.result !== 'PASS')) process.exitCode = 1;
+    if (!signal.aborted && (report.startupError || report.cases.some(c => c.result !== 'PASS'))) process.exitCode = 1;
+    interrupts.remove();
   }
 }
+
+const args = process.argv.slice(2);
+if (args.length) {
+  assert.ok(args.length === 2 && args[0] === '--cleanup', 'Usage: owner-staging.mjs [--cleanup <manifest>]');
+  const cleanup = onceAsync(() => retryT3Cleanup(args[1]));
+  const interrupts = handleInterrupts(cleanup);
+  try { console.log(await cleanup() ? 'Cleaned up the disposable T3 fixtures and workspace.' : 'Staging cleanup already complete.'); }
+  catch (error) {
+    console.error(safeDiagnostic(error.message));
+    if (error.cleanupManifest) console.error(`Retained cleanup manifest: ${error.cleanupManifest}`);
+    if (!interrupts.signal.aborted) process.exitCode = 1;
+  } finally { interrupts.remove(); }
+} else await main();

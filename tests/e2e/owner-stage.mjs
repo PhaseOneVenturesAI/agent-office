@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { disposeStage, fixturePaths, initializeJournal } from './owner-stage-fixtures.mjs';
+import { onceAsync } from './owner-stage-lifecycle.mjs';
 import { t3Relay } from './owner-stage-t3.mjs';
 
 export const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -25,19 +27,26 @@ export const floorDefinitions = [
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const json = (file, data) => writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
 const quote = s => `'${s.replaceAll("'", "'\\''")}'`;
-export async function until(description, check, timeout = 25_000) {
+export async function until(description, check, timeout = 25_000, signal) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
+    signal?.throwIfAborted();
     const value = await check();
     if (value) return value;
-    await delay(250);
+    await delay(250, undefined, { signal });
   }
   throw Error(`Timed out waiting for ${description}`);
 }
 
-function child(args, env) {
-  const proc = spawn(process.execPath, args, { cwd: repoRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
+function child(args, env, signal) {
+  // Give each staged child its own macOS process group, including its B9 and fake-gh children.
+  const proc = spawn(process.execPath, args, { cwd: repoRoot, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const exited = new Promise(resolve => { proc.once('close', resolve); proc.once('error', () => resolve(-1)); });
+  const kill = signal => {
+    if (!proc.pid) return;
+    try { process.kill(-proc.pid, signal); }
+    catch (error) { if (error.code !== 'ESRCH') throw error; }
+  };
   let output = '';
   for (const stream of [proc.stdout, proc.stderr]) stream.on('data', bytes => { output = (output + bytes.toString()).slice(-16000); });
   return {
@@ -46,14 +55,16 @@ function child(args, env) {
         const result = output.match(pattern);
         if (result) return result[1] ?? result[0];
         if (proc.exitCode !== null || proc.signalCode) throw Error(`${description}: process exited (${proc.exitCode ?? proc.signalCode})`);
-      }, timeout);
+      }, timeout, signal);
     },
-    async stop() {
-      if (proc.exitCode !== null || proc.signalCode) return;
-      proc.kill('SIGTERM');
-      const expired = setTimeout(() => proc.kill('SIGKILL'), 12_000);
-      try { await exited; } finally { clearTimeout(expired); }
-    },
+    stop: onceAsync(async () => {
+      kill('SIGTERM');
+      const grace = new AbortController();
+      try { await Promise.race([exited, delay(12_000, undefined, { signal: grace.signal })]); }
+      finally { grace.abort(); }
+      kill('SIGKILL');
+      await exited;
+    }),
   };
 }
 
@@ -91,7 +102,8 @@ function limitHomes(realHome, linkHome, bin, state) {
   }
 }
 
-export async function stageOffice({ needsScratch = true } = {}) {
+export async function stageOffice({ needsScratch = true, needsDepartment = true, signal, closeBrowser = () => {} } = {}) {
+  signal?.throwIfAborted();
   const realHome = realpathSync(os.homedir());
   assert.equal(process.platform, 'darwin', 'Owner staging needs the local macOS T3 application and account homes');
   const installedHarness = path.join(realHome, 'Documents/GitHub/AgentHarness');
@@ -99,17 +111,15 @@ export async function stageOffice({ needsScratch = true } = {}) {
   const source = read(path.join(installedHarness, 'projects.json'));
   assert.ok(existsSync(path.join(repoRoot, 'dist/public/index.html')) && existsSync(cli), 'Build the client and server before running owner staging');
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'office-owner-e2e-')));
+  const fixtures = fixturePaths(root, randomUUID().slice(0, 8));
+  const { studioName, talkName } = fixtures;
+  const studio = fixtures.projects.studio.dir;
   const tempHome = path.join(root, 'link-home');
   const harness = path.join(tempHome, 'Documents/GitHub/AgentHarness');
   const state = path.join(tempHome, '.agent-office/link');
   const bin = path.join(root, 'bin');
   const dataDir = path.join(root, 'office/.agent-office');
   const registry = path.join(harness, 'projects.json');
-  const tag = randomUUID().slice(0, 8);
-  const studioName = `OfficeE2E-${tag}`;
-  const talkName = `Staging Talk ${tag}`;
-  const studio = path.join(tempHome, 'Documents/GitHub', studioName);
-  const manifest = path.join(root, 't3-fixtures.json');
   const password = `staging-${randomUUID()}`;
   const env = {
     HOME: tempHome, TMPDIR: path.join(root, 'tmp'), PATH: [bin, path.dirname(process.execPath), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
@@ -118,17 +128,16 @@ export async function stageOffice({ needsScratch = true } = {}) {
     GIT_AUTHOR_NAME: 'Office Staging', GIT_AUTHOR_EMAIL: 'staging@example.invalid',
     GIT_COMMITTER_NAME: 'Office Staging', GIT_COMMITTER_EMAIL: 'staging@example.invalid',
     OWNER_STAGE_ROOT: root, OWNER_STAGE_PROJECT: studio, OWNER_STAGE_REPO: `PhaseOneVenturesAI/${studioName.toLowerCase()}`,
-    OWNER_STAGE_MANIFEST: manifest, OWNER_STAGE_T3_BIN: path.join(realHome, '.local/bin/t3'), OWNER_STAGE_T3_BASE: path.join(realHome, '.t3'),
     AGENT_HARNESS_PROJECTS: registry, AGENT_OFFICE_HQ_OWNER: owner, AGENT_OFFICE_HQ_MANAGERS: manager,
     AGENT_OFFICE_HOME: path.dirname(dataDir), AGENT_OFFICE_PROJECTS: path.join(root, 'server-repos'),
     OWNER_STAGE_PASSWORD: password, OWNER_STAGE_PAIR_ATTESTATION: randomUUID(),
   };
   let t3, office, link;
-  const close = async () => {
-    try { await Promise.all([link?.stop(), office?.stop()]); await t3?.close(); }
-    finally { rmSync(root, { force: true, recursive: true }); }
-  };
+  const close = onceAsync(() => disposeStage(fixtures, [
+    ['browser', closeBrowser], ['Mac link', () => link?.stop()], ['office', () => office?.stop()], ['T3 relay and fixtures', () => t3?.close()],
+  ]));
   try {
+    initializeJournal(fixtures);
     for (const dir of [env.TMPDIR, bin, dataDir, state, path.join(harness, 'bin'), env.AGENT_OFFICE_PROJECTS]) mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const stub of ['gh', 't3']) writeFileSync(path.join(bin, stub), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(processScript)} ${stub} "$@"\n`, { mode: 0o700 });
     // Run the installed B9 implementation against its own new registry. Only the two source files
@@ -163,30 +172,30 @@ export async function stageOffice({ needsScratch = true } = {}) {
       assert.ok(lead.transport === 't3' && lead.t3ThreadId, `Missing T3 lead for ${name}`);
     }
     for (const name of ['Plimbo', 'LetsBeKind']) assert.equal(projects[name].office, 'hidden', `${name} must be team-owned`);
-    t3 = await t3Relay(realHome, { env, manifest, studio });
-    let scratch, department, scratchError;
+    t3 = await t3Relay(realHome, fixtures, signal);
+    let scratch, department;
     if (needsScratch) {
-      try {
-        scratch = await t3.newScratch(`${talkName} · Main lead`);
-        department = await t3.newScratch(`${talkName} · Marketing`);
-      } catch (error) { scratchError = error.message; }
-    }
-    if (scratch) {
-      const dir = path.join(root, 'fixtures', talkName); stageRepo(dir, undefined, env);
+      const dir = fixtures.projects.talk.dir;
+      stageRepo(dir, undefined, env);
+      await t3.addTalkProject();
+      scratch = await t3.newTalkLead('main');
+      if (needsDepartment) department = await t3.newTalkLead('department');
       projects[talkName] = { path: dir, transport: 't3', t3ProjectId: scratch.projectId, t3ThreadId: scratch.threadId, localState: 'present',
         departmentLeads: department ? [{ department: 'Marketing', title: 'Staging Marketing lead', t3ThreadId: department.threadId }] : [] };
     }
+    signal?.throwIfAborted();
     json(registry, { newProjectTransport: 't3', cofounder, projects });
     // This is the relay's one-run key, not the T3 OAuth access token. T3Client reads the
     // installed grant on demand in the parent process only.
     json(path.join(state, 't3-oauth.json'), { schema: 1, clientId: 'owner-staging', accessToken: t3.key, expiresAt: Date.now() + 2 * 60 * 60_000 });
-    office = child([processScript, 'office'], env);
+    office = child([processScript, 'office'], env, signal);
     const origin = await office.wait(/STAGE_ORIGIN=(http:\/\/127\.0\.0\.1:\d+)/, 'local office', 95_000);
-    link = child(['--import', fetchScript, cli, 'link', origin], { ...env, OWNER_STAGE_RELAY: t3.url, OWNER_STAGE_ORIGIN: origin });
+    signal?.throwIfAborted();
+    link = child(['--import', fetchScript, cli, 'link', origin], { ...env, OWNER_STAGE_RELAY: t3.url, OWNER_STAGE_ORIGIN: origin }, signal);
     const approveUrl = await link.wait(/Approve this Mac: (http:\/\/127\.0\.0\.1:\d+\/\?link=[a-f0-9]{48})/, 'test Mac pairing');
     assert.equal(new URL(approveUrl).origin, origin);
     return {
-      root, origin, approveUrl, env, password, t3, cofounder, projects, scratch, department, scratchError, talkName, studioName, studio,
+      root, origin, approveUrl, env, password, t3, cofounder, projects, scratch, department, talkName, studioName,
       stopLink: () => link.stop(), close,
     };
   } catch (e) { await close(); throw e; }
