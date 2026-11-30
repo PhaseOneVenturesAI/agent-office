@@ -5,6 +5,7 @@ interface Conn {
   pc: RTCPeerConnection;
   polite: boolean;
   makingOffer: boolean;
+  settingRemoteAnswer: boolean;
   ignoreOffer: boolean;
   audio: HTMLAudioElement;
   audioStream?: MediaStream;
@@ -212,13 +213,21 @@ export class Voice {
     const { pc } = c;
     try {
       if (data.description) {
-        const collision = data.description.type === 'offer' && (c.makingOffer || pc.signalingState !== 'stable');
+        const readyForOffer = !c.makingOffer && (pc.signalingState === 'stable' || c.settingRemoteAnswer);
+        const collision = data.description.type === 'offer' && !readyForOffer;
         c.ignoreOffer = !c.polite && collision;
         if (c.ignoreOffer) return;
-        await pc.setRemoteDescription(data.description);
+        const restartInitialIce = collision && !pc.currentLocalDescription;
+        c.settingRemoteAnswer = data.description.type === 'answer';
+        try { await pc.setRemoteDescription(data.description); }
+        finally { c.settingRemoteAnswer = false; }
         if (data.description.type === 'offer') {
           await pc.setLocalDescription();
-          if (this.conns.get(from) === c) this.signal(from, { description: pc.localDescription!.toJSON() });
+          if (this.conns.get(from) !== c) return;
+          this.signal(from, { description: pc.localDescription!.toJSON() });
+          // An initial offer rolled back by glare can leave Chrome gathering on the abandoned ICE transport.
+          // Negotiate fresh credentials after answering so both sides have a live transport.
+          if (restartInitialIce) pc.restartIce();
         }
       } else if (data.candidate !== undefined) {
         try {
@@ -251,7 +260,7 @@ export class Voice {
     const pc = new RTCPeerConnection({ iceServers: store.ice });
     const audio = new Audio();
     audio.autoplay = true;
-    const c: Conn = { pc, polite: store.you < id, makingOffer: false, ignoreOffer: false, audio, level: 0 };
+    const c: Conn = { pc, polite: store.you < id, makingOffer: false, settingRemoteAnswer: false, ignoreOffer: false, audio, level: 0 };
     this.conns.set(id, c);
     const active = () => this.conns.get(id) === c;
 
