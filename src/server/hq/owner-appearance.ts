@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { defaultOwnerColor, savedOwnerColor, type OwnerColor } from '../../shared/personal-agents/appearance.js';
 import { privateJSON } from './talk.js';
@@ -17,6 +18,39 @@ interface LegacyAppearanceRow {
   previousLeads: Record<string, string>;
 }
 const key = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value);
+const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function readSavedAppearance(file: string): { accounts: Map<string, OwnerAppearanceRow>; damaged?: Buffer } {
+  const accounts = new Map<string, OwnerAppearanceRow>();
+  let raw: Buffer;
+  try { raw = readFileSync(file); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { accounts };
+    throw error;
+  }
+
+  let saved: unknown;
+  try { saved = JSON.parse(raw.toString('utf8')); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return { accounts, damaged: raw };
+  }
+  if (!record(saved)) return { accounts, damaged: raw };
+
+  let damaged = false;
+  for (const [account, value] of Object.entries(saved)) {
+    const row = record(value) ? value : undefined;
+    const color = savedOwnerColor(row?.color);
+    if (!key(account) || !row || !color) {
+      damaged = true;
+      continue;
+    }
+    const leads = record(row.previousLeads) ? row.previousLeads : {};
+    const previousLeads = Object.fromEntries(Object.entries(leads).filter((entry): entry is [string, string] => key(entry[0]) && key(entry[1])));
+    accounts.set(account, { color, source: row.source as ColorSource | undefined, previousLeads });
+  }
+  return { accounts, damaged: damaged ? raw : undefined };
+}
 
 function legacyRows(file: string) {
   let rows: unknown;
@@ -32,8 +66,8 @@ function legacyRows(file: string) {
 function collectLegacy(rows: unknown[]) {
   const imported = new Map<string, LegacyAppearanceRow>();
   for (const row of rows) {
-    if (typeof row !== 'object' || row === null) continue;
-    const { owner, ownerColor, id, floorId } = row as Record<string, unknown>;
+    if (!record(row)) continue;
+    const { owner, ownerColor, id, floorId } = row;
     if (!key(owner)) continue;
     const color = savedOwnerColor(ownerColor);
     let account = imported.get(owner);
@@ -55,40 +89,37 @@ function storedSource(saved: OwnerAppearanceRow, legacy: LegacyAppearanceRow, fa
 }
 
 export class OwnerAppearance {
-  private accounts = new Map<string, OwnerAppearanceRow>();
+  private accounts: Map<string, OwnerAppearanceRow>;
 
   constructor(dir: string) {
     const file = path.join(dir, 'owner-appearance.json');
-    const alreadyImported = existsSync(file);
-    if (alreadyImported) {
-      const saved = JSON.parse(readFileSync(file, 'utf8'));
-      for (const [account, value] of Object.entries(saved as Record<string, OwnerAppearanceRow>)) {
-        const color = savedOwnerColor(value?.color);
-        if (!key(account) || !color) continue;
-        const previousLeads = Object.fromEntries(Object.entries(value.previousLeads ?? {}).filter(([id, floor]) => key(id) && key(floor)));
-        this.accounts.set(account, { color, source: value.source, previousLeads });
-      }
-    }
-
-    const rows = legacyRows(path.join(dir, 'cubbies.json'));
-    if (!rows) return;
-    let changed = !alreadyImported;
+    const { accounts, damaged } = readSavedAppearance(file);
+    this.accounts = accounts;
+    const rows = legacyRows(path.join(dir, 'cubbies.json')) ?? [];
+    let changed = damaged !== undefined;
     for (const [owner, legacy] of collectLegacy(rows)) {
       const fallback = defaultOwnerColor(owner);
-      if (!alreadyImported) {
-        this.accounts.set(owner, { color: legacy.color ?? fallback, source: legacy.color ? 'legacy' : 'default', previousLeads: legacy.previousLeads });
+      const saved = accounts.get(owner);
+      if (!saved) {
+        accounts.set(owner, { color: legacy.color ?? fallback, source: legacy.color ? 'legacy' : 'default', previousLeads: legacy.previousLeads });
+        changed = true;
         continue;
       }
-      const saved = this.accounts.get(owner);
-      if (!saved) continue;
       const source = storedSource(saved, legacy, fallback);
       const replacement = saved.color === fallback && source === 'default' ? legacy.color : undefined;
       if (replacement || source !== saved.source) {
-        this.accounts.set(owner, { ...saved, color: replacement ?? saved.color, source: replacement ? 'legacy' : source });
+        accounts.set(owner, { ...saved, color: replacement ?? saved.color, source: replacement ? 'legacy' : source });
         changed = true;
       }
     }
-    if (changed) privateJSON(file, Object.fromEntries(this.accounts));
+    if (!changed) return;
+    if (damaged) {
+      const backup = `${file}.bad-${Date.now()}-${randomUUID()}`;
+      writeFileSync(backup, damaged, { flag: 'wx', mode: 0o600 });
+      chmodSync(backup, 0o600);
+      console.warn(`agent-office: invalid owner-appearance.json. Backed up to ${path.basename(backup)}.`);
+    }
+    privateJSON(file, Object.fromEntries(accounts));
   }
 
   color(owner: string): OwnerColor {

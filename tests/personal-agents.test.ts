@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, mkdtempSync, statSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdtempSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
@@ -187,6 +187,106 @@ test('starts with an existing appearance file when the legacy file is missing or
   assert.equal(readFileSync(saved, 'utf8'), old);
   assert.equal(readFileSync(legacy, 'utf8'), malformed);
 });
+
+const appearanceBackups = (dir: string) => readdirSync(dir).filter(name => name.startsWith('owner-appearance.json.bad-'));
+for (const [kind, damaged] of [
+  ['empty', ''],
+  ['truncated', '{"alice":{"color":"#1e40c8"'],
+  ['null', 'null'],
+  ['[]', '[]'],
+]) test(`backs up a damaged appearance file (${kind}) and restores legacy colours`, t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), saved = path.join(dir, 'owner-appearance.json');
+  const raw = JSON.stringify([
+    { owner: 'alice', ownerColor: '#1f8a7a', id: 'legacy-room', floorId: 'plimbo' },
+    { owner: 'bob', ownerColor: '#b8327a' },
+  ]);
+  writeFileSync(legacy, raw);
+  writeFileSync(saved, damaged);
+  const warn = t.mock.method(console, 'warn', () => {});
+
+  const firstBoot = new OwnerAppearance(dir);
+  assert.equal(firstBoot.color('alice'), '#0f7a6b');
+  assert.equal(firstBoot.color('bob'), '#b8327a');
+  assert.equal(firstBoot.messageFloor('cubby:legacy-room', 'alice'), 'plimbo');
+  assert.equal(warn.mock.callCount(), 1);
+  const backups = appearanceBackups(dir);
+  assert.equal(backups.length, 1);
+  const backup = path.join(dir, backups[0]);
+  assert.equal(readFileSync(backup, 'utf8'), damaged);
+  assert.equal(statSync(backup).mode & 0o777, 0o600);
+  const repaired = readFileSync(saved, 'utf8');
+  const persisted = statSync(saved);
+  assert.equal(persisted.mode & 0o777, 0o600);
+
+  const secondBoot = new OwnerAppearance(dir);
+  assert.equal(secondBoot.color('alice'), '#0f7a6b');
+  assert.equal(secondBoot.color('bob'), '#b8327a');
+  assert.equal(statSync(saved).ino, persisted.ino);
+  assert.equal(readFileSync(saved, 'utf8'), repaired);
+  assert.equal(readFileSync(legacy, 'utf8'), raw);
+  assert.deepEqual(appearanceBackups(dir), backups);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+for (const damagedRow of [false, true]) test(`fills missing accounts in a partial appearance file${damagedRow ? ' with a malformed row' : ''} without replacing a chosen colour`, t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), saved = path.join(dir, 'owner-appearance.json');
+  const chosen = { color: defaultOwnerColor('alice'), source: 'chosen', previousLeads: { 'saved-room': 'skedaddle' } };
+  const partial = JSON.stringify({ alice: chosen, ...(damagedRow ? { bob: { color: false } } : {}) });
+  writeFileSync(saved, partial);
+  writeFileSync(legacy, JSON.stringify([
+    { owner: 'alice' },
+    { owner: 'alice', ownerColor: '#0f7a6b', id: 'saved-room', floorId: 'plimbo' },
+    { owner: 'bob', ownerColor: '#b8327a' },
+  ]));
+  const warn = t.mock.method(console, 'warn', () => {});
+
+  const appearance = new OwnerAppearance(dir);
+  assert.equal(appearance.color('alice'), chosen.color);
+  assert.equal(appearance.messageFloor('cubby:saved-room', 'alice'), 'skedaddle');
+  assert.equal(appearance.color('bob'), '#b8327a');
+  const repaired = readFileSync(saved, 'utf8');
+  assert.deepEqual(JSON.parse(repaired), {
+    alice: chosen,
+    bob: { color: '#b8327a', source: 'legacy', previousLeads: {} },
+  });
+  const backups = appearanceBackups(dir);
+  assert.equal(backups.length, Number(damagedRow));
+  if (damagedRow) assert.equal(readFileSync(path.join(dir, backups[0]), 'utf8'), partial);
+  const persisted = statSync(saved);
+  assert.equal(persisted.mode & 0o777, 0o600);
+
+  const secondBoot = new OwnerAppearance(dir);
+  assert.equal(secondBoot.color('alice'), chosen.color);
+  assert.equal(secondBoot.color('bob'), '#b8327a');
+  assert.equal(statSync(saved).ino, persisted.ino);
+  assert.equal(readFileSync(saved, 'utf8'), repaired);
+  assert.deepEqual(appearanceBackups(dir), backups);
+  assert.equal(warn.mock.callCount(), Number(damagedRow));
+});
+
+test('keeps one recovery backup when legacy colours become available after startup', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'owner-appearance-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const legacy = path.join(dir, 'cubbies.json'), saved = path.join(dir, 'owner-appearance.json');
+  writeFileSync(saved, 'null');
+  t.mock.method(console, 'warn', () => {});
+
+  assert.equal(new OwnerAppearance(dir).color('alice'), defaultOwnerColor('alice'));
+  const backups = appearanceBackups(dir);
+  assert.equal(backups.length, 1);
+  const inode = statSync(saved).ino;
+  assert.equal(new OwnerAppearance(dir).color('alice'), defaultOwnerColor('alice'));
+  assert.equal(statSync(saved).ino, inode);
+
+  writeFileSync(legacy, JSON.stringify([{ owner: 'alice', ownerColor: '#1f8a7a' }]));
+  assert.equal(new OwnerAppearance(dir).color('alice'), '#0f7a6b');
+  assert.deepEqual(appearanceBackups(dir), backups);
+});
+
 test('snapshot keeps bounded role metadata without forwarding arbitrary fields', () => {
   const agent = { id: 'marketing', tool: 'Claude', role: 'lead', department: 'Marketing', harnessRole: 'lead', leadTitle: 'Marketing lead', status: 'working', secret: 'no' };
   const result = snapshot({ agents: [agent], observedAt: 100, floorId: 'f' }, 100)!;
