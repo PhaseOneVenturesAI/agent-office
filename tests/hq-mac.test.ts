@@ -145,6 +145,10 @@ test('fresh Mac display names are scoped to repository floors and keep lead iden
     ['project:owner/letsbekind:ceo', 'LetsBeKind', named.title, floor.id],
     ['project:LocalProject:ceo', 'LocalProject', local.title, undefined],
   ]);
+  // A project whose registry name is already proper (no separate displayName) still names its repository floor.
+  ws.frame({ t: 'hq.snapshot', computerId: 'mac-one', observedAt: Date.now(),
+    projects: [{ ...project('Agent Office'), repo: 'Owner/agent-office' }].map(project => ({ project, agents: [] })) });
+  assert.equal(floorTitle(f.ctx, { id: 'office-floor', name: 'agent-office', repo: 'owner/Agent-Office' }), 'Agent Office');
   snapshot(Date.now() - 61_000);
   assert.equal(floorTitle(f.ctx, floor), floor.name);
 });
