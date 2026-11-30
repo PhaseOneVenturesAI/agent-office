@@ -188,11 +188,12 @@ export class Voice {
     this.changed();
   }
 
-  /** Called whenever the set of peers changes. */
+  /** Keep media connections within the current floor. A floor change closes tracks to the old room. */
   syncPeers() {
     // Nobody on the 2D view has voice (see PeerInfo.lite), so there's nothing to connect to.
-    for (const [id, p] of store.peers) if (id !== store.you && !p.lite && !this.conns.has(id)) this.connect(id);
-    for (const id of [...this.conns.keys()]) if (!store.peers.has(id) || store.peers.get(id)!.lite) this.drop(id);
+    const here = new Set([...store.peers.values()].filter(p => p.id !== store.you && !p.lite && store.onMyFloor(p)).map(p => p.id));
+    for (const id of this.conns.keys()) if (!here.has(id)) this.drop(id);
+    for (const id of here) if (!this.conns.has(id)) this.connect(id);
   }
 
   reset() {
@@ -206,7 +207,8 @@ export class Voice {
   }
 
   async handleSignal(from: string, data: Signal) {
-    const c = this.conns.get(from) ?? this.connect(from);
+    const c = this.conns.get(from);
+    if (!c) return;
     const { pc } = c;
     try {
       if (data.description) {
@@ -216,7 +218,7 @@ export class Voice {
         await pc.setRemoteDescription(data.description);
         if (data.description.type === 'offer') {
           await pc.setLocalDescription();
-          this.signal(from, { description: pc.localDescription!.toJSON() });
+          if (this.conns.get(from) === c) this.signal(from, { description: pc.localDescription!.toJSON() });
         }
       } else if (data.candidate !== undefined) {
         try {
@@ -226,7 +228,7 @@ export class Voice {
         }
       }
     } catch (err) {
-      console.warn('rtc signal failed', err);
+      if (this.conns.get(from) === c) console.warn('rtc signal failed', err);
     }
   }
 
@@ -251,19 +253,20 @@ export class Voice {
     audio.autoplay = true;
     const c: Conn = { pc, polite: store.you < id, makingOffer: false, ignoreOffer: false, audio, level: 0 };
     this.conns.set(id, c);
+    const active = () => this.conns.get(id) === c;
 
     pc.onnegotiationneeded = async () => {
       try {
         c.makingOffer = true;
         await pc.setLocalDescription();
-        this.signal(id, { description: pc.localDescription!.toJSON() });
+        if (active()) this.signal(id, { description: pc.localDescription!.toJSON() });
       } catch (err) {
-        console.warn('rtc negotiation failed', err);
+        if (active()) console.warn('rtc negotiation failed', err);
       } finally {
         c.makingOffer = false;
       }
     };
-    pc.onicecandidate = ({ candidate }) => this.signal(id, { candidate: candidate ? candidate.toJSON() : null });
+    pc.onicecandidate = ({ candidate }) => { if (active()) this.signal(id, { candidate: candidate ? candidate.toJSON() : null }); };
     pc.oniceconnectionstatechange = () => {
       if (pc.iceConnectionState === 'failed') pc.restartIce();
     };
@@ -307,9 +310,9 @@ export class Voice {
   private drop(id: string) {
     const c = this.conns.get(id);
     if (!c) return;
+    this.conns.delete(id);
     c.pc.close();
     c.audio.srcObject = null;
-    this.conns.delete(id);
     this.listeners.forEach((fn) => fn());
   }
 

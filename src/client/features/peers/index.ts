@@ -169,8 +169,6 @@ export function installPeers(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'puff
       }
       renderPeople(voice, editProfile, walkTo, false);
       updateSpeaking(voice);
-      // People on other floors can't be heard here (their voice connection stays up for when you meet).
-      for (const p of store.peers.values()) if (p.id !== store.you && !store.onMyFloor(p)) voice.setVolume(p.id, 0);
     }
   });
   ctx.messages.on('chat', (msg) => sayBubble(msg.from, msg.text));

@@ -127,7 +127,6 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
     if (!bootVersion) bootVersion = msg.version;
     else if (msg.version !== bootVersion || restarting()) showUpgraded(msg.upgrade);
     upgradePhase = msg.upgrade.phase;
-    voice.syncPeers();
   });
   ctx.messages.on('floor.enter', () => {
     const { travel } = parts;
