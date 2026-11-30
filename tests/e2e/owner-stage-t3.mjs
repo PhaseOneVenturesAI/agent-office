@@ -28,6 +28,17 @@ export async function t3Relay(realHome, stage) {
     throw Error(`Staging T3 relay refused ${name}`);
   };
   const key = randomUUID();
+  async function findCreatedProject() {
+    let cursor;
+    for (let page = 0; page < 20; page++) {
+      const result = await client.call('t3_project_list', { limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+      const match = result.projects.find(p => p.workspaceRoot === stage.studio);
+      if (match || result.nextCursor == null) return match;
+      assert.notEqual(result.nextCursor, cursor, 'T3 project listing did not advance');
+      cursor = result.nextCursor;
+    }
+    throw Error('Could not finish checking for the disposable T3 project');
+  }
   const server = createServer(async (req, res) => {
     if (req.method !== 'POST' || req.url !== '/mcp' || req.headers.authorization !== `Bearer ${key}`) return res.writeHead(403).end();
     let request;
@@ -70,7 +81,7 @@ export async function t3Relay(realHome, stage) {
     send: (threadId, message) => ownerTool('t3_thread_send', { threadId, message, clientRequestId: randomUUID(), mode: 'queue' }),
     question: (threadId, action, extra = {}) => ownerTool('t3_pending_request', { threadId, action, ...extra }),
     async close() {
-      const { projectId, lead } = saved();
+      const { projectId, projectAttempted, lead } = saved();
       const errors = [];
       for (const title of titles) {
         try {
@@ -82,13 +93,15 @@ export async function t3Relay(realHome, stage) {
         try { await ownerTool('t3_thread_organize', { threadId, action: 'archive' }); }
         catch { errors.push('Could not archive a disposable T3 thread'); }
       }
-      if (projectId) {
+      if (projectId || projectAttempted) {
         try {
-          const p = await client.call('t3_project_read', { projectId });
-          assert.equal(p.workspaceRoot, stage.studio, 'Refused to remove a T3 project outside this run');
-          // The existing OAuth grant can operate threads but cannot administer project records.
-          execFileSync(stage.env.OWNER_STAGE_T3_BIN, ['project', 'remove', '--base-dir', stage.env.OWNER_STAGE_T3_BASE, '--force', projectId],
-            { stdio: 'ignore', timeout: 30_000 });
+          const p = projectId ? await client.call('t3_project_read', { projectId }) : await findCreatedProject();
+          if (p) {
+            assert.equal(p.workspaceRoot, stage.studio, 'Refused to remove a T3 project outside this run');
+            // The existing OAuth grant can operate threads but cannot administer project records.
+            execFileSync(stage.env.OWNER_STAGE_T3_BIN, ['project', 'remove', '--base-dir', stage.env.OWNER_STAGE_T3_BASE, '--force', p.id],
+              { stdio: 'ignore', timeout: 30_000 });
+          }
         } catch { errors.push('Could not remove the disposable Studio T3 project'); }
       }
       server.closeAllConnections(); await new Promise(resolve => server.close(resolve));

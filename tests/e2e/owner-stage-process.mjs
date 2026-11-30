@@ -83,10 +83,11 @@ if (mode === 'office') {
   assert.ok(path.isAbsolute(native) && path.isAbsolute(base));
   if (command === 'project' && action === 'add') {
     assert.deepEqual(args, ['project', 'add', studio]);
+    writeFileSync(manifest, JSON.stringify({ projectAttempted: true }), { mode: 0o600, flag: 'wx' });
     const output = execFileSync(native, ['project', 'add', '--base-dir', base, studio], { encoding: 'utf8', timeout: 45_000 });
     const id = output.trim().match(/^Added project ([\w-]+) /)?.[1];
     assert.ok(id, 'Expected a newly registered staging project');
-    writeFileSync(manifest, JSON.stringify({ projectId: id }), { mode: 0o600, flag: 'wx' });
+    writeFileSync(manifest, JSON.stringify({ projectId: id }), { mode: 0o600 });
     process.stdout.write(output);
   } else if (command === 'thread' && action === 'start') {
     const saved = JSON.parse(readFileSync(manifest, 'utf8'));

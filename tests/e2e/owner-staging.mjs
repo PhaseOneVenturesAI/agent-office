@@ -194,7 +194,7 @@ const raised = (page, name, department) => page.evaluate(({ name, department }) 
 }, { name, department });
 
 async function run() {
-  stage = await stageOffice({ studioOnly: ![2, 3, 6, 7].some(included) });
+  stage = await stageOffice({ needsScratch: [2, 3, 6, 7].some(included) });
   console.log('Local office and staging link pairing are ready');
   const executablePath = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const graphics = process.arch === 'arm64' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : ['--enable-unsafe-swiftshader'];
@@ -410,6 +410,7 @@ async function run() {
     await desktop.getByRole('button', { name: 'Menu', exact: true }).click();
     await desktop.getByRole('menuitemcheckbox', { name: /Plan limits/ }).click();
     await desktop.keyboard.press('Escape');
+    await releaseLook(desktop);
     const meter = desktop.locator('#limits');
     for (const label of ['Claude', 'Codex', 'Kimi']) {
       await meter.getByRole('tab', { name: label, exact: true }).click();

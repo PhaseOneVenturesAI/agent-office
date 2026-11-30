@@ -91,7 +91,7 @@ function limitHomes(realHome, linkHome, bin, state) {
   }
 }
 
-export async function stageOffice({ studioOnly = false } = {}) {
+export async function stageOffice({ needsScratch = true } = {}) {
   const realHome = realpathSync(os.homedir());
   assert.equal(process.platform, 'darwin', 'Owner staging needs the local macOS T3 application and account homes');
   const installedHarness = path.join(realHome, 'Documents/GitHub/AgentHarness');
@@ -165,7 +165,7 @@ export async function stageOffice({ studioOnly = false } = {}) {
     for (const name of ['Plimbo', 'LetsBeKind']) assert.equal(projects[name].office, 'hidden', `${name} must be team-owned`);
     t3 = await t3Relay(realHome, { env, manifest, studio });
     let scratch, department, scratchError;
-    if (!studioOnly) {
+    if (needsScratch) {
       try {
         scratch = await t3.newScratch(`${talkName} · Main lead`);
         department = await t3.newScratch(`${talkName} · Marketing`);
@@ -186,7 +186,7 @@ export async function stageOffice({ studioOnly = false } = {}) {
     const approveUrl = await link.wait(/Approve this Mac: (http:\/\/127\.0\.0\.1:\d+\/\?link=[a-f0-9]{48})/, 'test Mac pairing');
     assert.equal(new URL(approveUrl).origin, origin);
     return {
-      root, origin, approveUrl, env, password, t3, cofounder, projects, scratch, department, scratchError, talkName, studioName, studio, tag,
+      root, origin, approveUrl, env, password, t3, cofounder, projects, scratch, department, scratchError, talkName, studioName, studio,
       stopLink: () => link.stop(), close,
     };
   } catch (e) { await close(); throw e; }
