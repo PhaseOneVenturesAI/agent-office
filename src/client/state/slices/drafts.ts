@@ -2,7 +2,7 @@ import { isOwnerColor } from '../../../shared/personal-agents/appearance';
 import { projectName } from '../../../shared/protocol/studio';
 import type { Slice } from '../store';
 import { syncDraftImages } from '../../shared/drafts/images';
-import { DRAFT_LIMITS, validDraftImageSize, EMPTY_BOARDS, cleanDraftName, type DraftBoards, type DraftFeedback, type DraftIdea, type DraftImage, type DraftScreen, type DraftsState, type DraftView, type Launched } from '../../../shared/protocol/drafts';
+import { DRAFT_LIMITS, validDraftImageSize, EMPTY_BOARDS, STUDIO_DESK_LIMIT, cleanDraftName, type DraftBoards, type DraftFeedback, type DraftIdea, type DraftImage, type DraftScreen, type DraftsState, type DraftView, type Launched } from '../../../shared/protocol/drafts';
 
 declare module '../store' {
   interface Store { drafts: DraftsState }
@@ -94,6 +94,7 @@ function cleanHere(x: unknown): DraftView | undefined {
     id: v.id,
     ...(v.studio === true ? { studio: true as const } : {}),
     ...(isOwnerColor(v.ownerColor) ? { ownerColor: v.ownerColor } : {}),
+    ...(v.studio === true ? { designers: Math.max(0, Math.min(STUDIO_DESK_LIMIT, Math.floor(Number(v.designers) || 0))) } : {}),
     name,
     createdAt: typeof v.createdAt === 'number' ? v.createdAt : 0,
     ...(leadName ? { leadName } : {}),
@@ -130,7 +131,7 @@ export const drafts: Slice = {
       return ['drafts'];
     },
     'drafts.kicked'(s, m) {
-      if (s.drafts.here?.id === m.floorId) syncDraftImages();
+      if (s.drafts.here?.id === m.floorId && !s.drafts.here.studio) syncDraftImages();
     },
   },
   enter(s, v) { s.drafts = cleanDrafts(v.drafts); syncDraftImages(s.drafts.here); return ['drafts']; },

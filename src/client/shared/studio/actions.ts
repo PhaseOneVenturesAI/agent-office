@@ -27,6 +27,7 @@ export function openStudio(net: Net, mode: 'new' | 'open' | 'add') {
   const valid = () => mode === 'open' ? input.value === project : mode === 'new' ? !!projectFolder(input.value.trim()) : validRepo(input.value.trim()) || validFolder(input.value.trim());
   const ready = () => { submit.disabled = !!pending || !valid(); }; input.oninput = ready; ready();
   const off = net.onMessage(m => {
+    if (mode === 'open' && pending && m.t === 'drafts.kicked' && m.floorId === store.floor) modal.close();
     if (m.t !== 'project.result' || m.id !== pending) return;
     clearTimeout(timer); pending = ''; input.disabled = false; status.textContent = m.detail; ready();
     if (m.ok) modal.close();

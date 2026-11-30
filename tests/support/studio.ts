@@ -11,7 +11,7 @@ import { floorHelpers } from '../../src/server/office/floors.js';
 import { socket } from './draft-board.js';
 import { EMPTY_BOARDS } from '../../src/shared/protocol/drafts.js';
 import type { Ctx } from '../../src/server/office/context.js';
-export function studioFixture(t: any) {
+export function studioFixture(t: any, pause?: (ms: number) => Promise<void>) {
   mkdirSync('.paradev',{recursive:true});const dir=mkdtempSync(path.resolve('.paradev/studio-server-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const building=new Building(dir,path.join(dir,'projects'));
   const account=(id:string)=>({name:id==='owner'?'Jonathan':id==='manager'?'Ivan':'Eve', email:id+'@example.test'});
@@ -20,9 +20,9 @@ export function studioFixture(t: any) {
   const sent:any[]=[], ctx:any={cfg:{dataDir:dir},building,hq,nodes,ownerAppearance,cloudflare:{},accounts:{get:account},clients:new Map(),floors:new Map(),sendTo:(c:any,m:any)=>sent.push({to:c.accountId,...m}),broadcast:(m:any)=>sent.push(m),toFloor:(_f:any,m:any)=>sent.push(m),floorsChanged(){},goToFloor(c:any,f:any){c.peer.floor=f.id;}, drafts:{enabled:true,owns:()=>false,isNew:()=>false,records:{rows:new Map()}}};
   ctx.openFloor=(def:any)=>{const f={id:def.id,def,info:()=>({...def,dir:'metadata',workers:0,people:0,busy:0,waiting:0,wing:0}),shutdown:async()=>{}};ctx.floors.set(def.id,f);return f;};
   ctx.openFloor(building.list()[0]);Object.assign(ctx,floorHelpers(ctx));t.after(()=>ctx.cancelFloorsChanged());
-  hq.studio=new HQStudio(ctx);hq.mac=new HQMac(dir,hq,nodes,()=>{});
+  hq.studio=new HQStudio(ctx,pause);hq.mac=new HQMac(dir,hq,nodes,()=>{});
   const ws=socket();nodes.attach(ws as any,hq.mac.setup('owner','hq').token);ws.frame({t:'hello',host:'test',providers:[]});
-  const admit=()=>ws.frame({t:'hq.hello',computerId:'mac',computerName:'Fixture Mac'});
+  const admit=(computerId='mac')=>ws.frame({t:'hq.hello',computerId,computerName:'Fixture Mac'});
   const client=(id:string)=>{const c={id,accountId:id,peer:{name:account(id).name,floor:'hq'}};ctx.clients.set(id,c);return c as any;};
   const owner=client('owner'),manager=client('manager'),coworker=client('coworker');
   const boards={...EMPTY_BOARDS,ideas:[{id:'idea',title:'One inbox',feedback:[]}],screens:[{id:'home-v2',title:'Home',version:2,status:'review',feedback:[]}]};

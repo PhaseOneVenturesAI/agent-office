@@ -3,8 +3,7 @@ import type { LeadReply, LeadSend, LeadStateFrame } from '../../../shared/protoc
 import type { TalkClock } from '../talk.js';
 import { t3Client, type T3Client } from './client.js';
 import { Positions, EVENT_NAMES, type EventName, type Pending } from './positions.js';
-import { t3Id } from './registry.js';
-import { listThreads, readMessages } from './threads.js';
+import { listThreads, readMessages, sendThread } from './threads.js';
 import { T3Error } from './token.js';
 import { readGrant } from './oauth.js';
 
@@ -52,9 +51,7 @@ export class T3Talk {
     });
   }
   private async resend(p: Pending) {
-    const result = await this.client.call<{ runId: string }>('t3_thread_send', { threadId: p.threadId, message: p.message, mode: 'auto', clientRequestId: p.officeId });
-    if (!t3Id(result.runId)) throw new T3Error('T3 returned an invalid run id');
-    p.runId = result.runId; this.journal.save();
+    p.runId = await sendThread(this.client, p.threadId, p.message, p.officeId); this.journal.save();
     this.send({ t: 'lead.state', id: p.officeId, state: 'delivered', path: 't3' });
   }
   private expired(p: Pending) {
