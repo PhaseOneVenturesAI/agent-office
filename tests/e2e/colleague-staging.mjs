@@ -85,11 +85,14 @@ async function run() {
     sockets.clear();
 
     browser = await launchBrowser();
-    await Promise.all(nonOwners.map(a => check(a.key, '3D local sign-in, account name and avatar swatch', async () => {
-      const client = await colleague(browser, url, sandbox, a);
-      desktops.set(a.key, client);
-      return { width: 1280, name: a.name, avatar: a.avatar };
-    })));
+    // Open each session in the foreground for its welcome screen, then keep all four connected.
+    for (const a of nonOwners) {
+      await check(a.key, '3D local sign-in, account name and avatar swatch', async () => {
+        const client = await colleague(browser, url, sandbox, a);
+        desktops.set(a.key, client);
+        return { width: 1280, name: a.name, avatar: a.avatar };
+      });
+    }
     for (const [key, client] of desktops) {
       await check(key, 'Elevator floor names, private floors and actual rides', () => floorChecks(client, shot));
       await check(key, 'West wall/window collision and retired hall controls', () => westWall(client, shot));

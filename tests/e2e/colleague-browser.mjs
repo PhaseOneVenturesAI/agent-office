@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { FLOOR, MACHINE_MONITOR, TV } from '../../src/shared/layout.ts';
-import { blankPiece, draftName, helperTitle, issueTitle, needsText, owner, pullTitle, repositories, stampedPiece, workerTask } from './colleague-fixtures.mjs';
+import { accounts, blankPiece, draftName, helperTitle, issueTitle, needsText, owner, pullTitle, repositories, stampedPiece, workerTask } from './colleague-fixtures.mjs';
 
 const desktop = { width: 1280, height: 800 };
 const mobile = { width: 400, height: 844 };
@@ -39,8 +39,9 @@ function browserState({ account, lite }) {
 export async function colleague(browser, url, sandbox, account, { lite = false } = {}) {
   const context = await browser.newContext({ viewport: lite ? mobile : desktop, isMobile: lite, hasTouch: lite,
     reducedMotion: 'reduce', serviceWorkers: 'block', locale: 'en-US', baseURL: url, ...(lite ? {} : { permissions: ['microphone'] }) });
+  const errors = [], received = [], blocked = [];
+  let page;
   try {
-    const errors = [], received = [], blocked = [];
     await context.route('**/*', route => {
       const target = new URL(route.request().url());
       if (target.origin === url) return route.continue();
@@ -48,7 +49,8 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
       return route.abort('blockedbyclient');
     });
     await context.addInitScript(browserState, { account, lite });
-    const page = await context.newPage();
+    page = await context.newPage();
+    await page.bringToFront();
     page.setDefaultTimeout(checkTimeout);
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -67,8 +69,11 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
       const response = await context.request.post('/api/login', { data: { name: account.name, password: sandbox.password } });
       assert.equal(response.status(), 200, `password login for ${account.name}`);
       await page.goto('/?3d=1');
-      await page.waitForFunction(() => window.__office?.player.enabled && window.__office.store.you, undefined, { timeout: 40_000 });
+      await page.waitForFunction(() => window.__office?.store.you, undefined, { timeout: 40_000, polling: 100 });
       await page.locator('#loading').waitFor({ state: 'hidden', timeout: 40_000 });
+      const greeting = page.getByRole('dialog', { name: 'Your sign-ins', exact: true });
+      if (await greeting.isVisible()) await close(page, greeting);
+      await page.waitForFunction(() => window.__office.player.enabled);
     }
     const me = (await (await context.request.get('/api/whoami')).json()).me;
     assert.deepEqual(me, { admin: false, account: { name: account.name, role: account.role } });
@@ -80,8 +85,12 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
     assert.equal(!!peer.lite, lite);
     return { account, page, context, received, errors, blocked };
   } catch (error) {
+    const client = await page?.evaluate(() => ({ path: location.pathname, visible: !document.hidden, office: !!window.__office,
+      floor: window.__office?.store.floor, enabled: window.__office?.player.enabled, you: window.__office?.store.you,
+      dialogs: [...document.querySelectorAll('[role="dialog"]')].map(dialog => dialog.getAttribute('aria-label') || dialog.querySelector('h2')?.textContent) })).catch(() => null);
+    const welcome = received.find(frame => frame.t === 'welcome');
     await context.close();
-    throw error;
+    throw new Error(`${account.key}: ${error.message}\n${JSON.stringify({ client, welcomeFloor: welcome?.floor, errors })}`, { cause: error });
   }
 }
 
@@ -199,30 +208,43 @@ export async function chatBetween(a, b) {
   }
 }
 
+async function waitForVoice(page, description, predicate, argument, timeout = checkTimeout) {
+  try {
+    await page.waitForFunction(predicate, argument, { timeout, polling: 100 });
+  } catch (cause) {
+    throw new Error(`${description}: ${cause.message}`, { cause });
+  }
+}
+
 export async function voiceBetween(a, b) {
   const ids = [a, b].map(c => c.received.find(f => f.t === 'welcome').you);
   const pair = [[a.page, ids[1]], [b.page, ids[0]]];
   for (const [page] of pair) {
     await lock(page);
     await page.keyboard.press('KeyV');
-    await page.waitForFunction(() => window.__voice.inVoice && window.__voice.muted);
+    await waitForVoice(page, 'Join voice with the microphone muted', () => window.__voice.inVoice && window.__voice.muted);
     await page.keyboard.press('KeyM');
   }
-  for (const [page, id] of pair) await page.waitForFunction(async other => {
+  for (const [page, id] of pair) await waitForVoice(page, 'Receive audio from the other browser', async other => {
     const conn = window.__voice.conns.get(other);
     if (conn?.pc.connectionState !== 'connected' || !conn.audioStream?.getAudioTracks().length) return false;
     return [...(await conn.pc.getStats()).values()].some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0);
-  }, id, { timeout: 20_000 });
+  }, id, 20_000);
   for (const [page] of pair) { await lock(page); await page.keyboard.press('KeyM'); }
   await lock(a.page);
-  const remoteMuted = async (muted) => b.page.waitForFunction(([id, flag]) => window.__office.store.peers.get(id)?.muted === flag, [ids[0], muted]);
+  const remoteMuted = (muted) => waitForVoice(b.page, `See the manager’s microphone ${muted ? 'muted' : 'active'}`,
+    ([id, flag]) => window.__office.store.peers.get(id)?.muted === flag, [ids[0], muted]);
   await a.page.keyboard.down('KeyV');
-  try { await a.page.waitForFunction(id => window.__voice.conns.get(id).micSender.track.enabled, ids[1]); await remoteMuted(false); }
+  try {
+    await waitForVoice(a.page, 'Open the microphone during push-to-talk', id => window.__voice.conns.get(id)?.micSender?.track?.enabled, ids[1]);
+    await remoteMuted(false);
+  }
   finally { await a.page.keyboard.up('KeyV'); }
   await remoteMuted(true);
   await a.page.keyboard.press('KeyM'); await remoteMuted(false);
   await a.page.keyboard.press('KeyM'); await remoteMuted(true);
-  const volume = expected => a.page.waitForFunction(([other, gain]) => (window.__voice.conns.get(other)?.audio.volume ?? 0) === gain, [ids[1], expected]);
+  const volume = expected => waitForVoice(a.page, `Set playback volume to ${expected}`,
+    ([other, gain]) => (window.__voice.conns.get(other)?.audio.volume ?? 0) === gain, [ids[1], expected]);
   await stand(a.page, 4.5, -7, 4.5, -5);
   await stand(b.page, 5, -7, 5, -5);
   await volume(1);
@@ -232,12 +254,12 @@ export async function voiceBetween(a, b) {
   await volume(0);
   const crossFloorConnection = await a.page.evaluate(id => window.__voice.conns.get(id)?.pc.connectionState === 'connected', ids[1]);
   await ride(a.page, 'plimbo', 'Plimbo');
-  for (const [page, id] of pair) await page.waitForFunction(other => window.__voice.conns.get(other)?.pc.connectionState === 'connected', id);
+  for (const [page, id] of pair) await waitForVoice(page, 'Reconnect on the shared floor', other => window.__voice.conns.get(other)?.pc.connectionState === 'connected', id);
   for (const [page] of pair) {
     await menu(page, /^.*Leave voice/);
-    await page.waitForFunction(() => !window.__voice.inVoice);
+    await waitForVoice(page, 'Leave voice', () => !window.__voice.inVoice);
   }
-  for (const [page, id] of pair) await page.waitForFunction(other => window.__office.store.peers.get(other)?.voice === false, id);
+  for (const [page, id] of pair) await waitForVoice(page, 'See the other browser leave voice', other => window.__office.store.peers.get(other)?.voice === false, id);
   return { audioReceivedBothWays: true, volume: { near: 1, far: 0.2, otherFloor: 0 }, crossFloorConnection };
 }
 
@@ -268,7 +290,8 @@ export async function boardsAndWorker({ page, account }, shot) {
   const workers = await page.evaluate(() => [...window.__office.store.workers.values()].map(w => ({ name: w.name, title: w.task?.name, ownerName: w.ownerName })));
   assert.deepEqual(workers.find(w => w.name === 'Stencil'), { name: 'Stencil', title: workerTask, ownerName: 'Manager Fern' });
   assert.equal(workers.some(w => w.name === 'Private fixture worker'), account.key === 'manager-name');
-  await stand(page, -14, -8.6, -10.5, -4.5, -0.05);
+  const z = -10.6 + accounts.indexOf(account) * 2;
+  await stand(page, -14, z, -10.5, z + 4.1, -0.05);
   await shot(`${account.key}-1280`, page);
   for (const [name, title, detail, body] of [['Issues', issueTitle, 'Issue #17', 'Fixture issue details.'],
     ['Pull requests', pullTitle, 'Pull request #23', 'Fixture pull request details.']]) {
@@ -344,6 +367,7 @@ export async function hqShortcuts({ page }) {
   const panel = await openMenu(page);
   try {
     assert.equal(await panel.getByRole('menuitem', { name: /Issues|Pull requests|Task queue|Meeting room/ }).count(), 0);
+    assert.equal(await page.locator('#workers .empty').textContent(), 'No workers here.');
   } finally {
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
@@ -397,6 +421,7 @@ export async function phoneChecks(client, shot, check) {
   await check('Phone HQ hides project work shortcuts and a project floor restores them', async () => {
     const work = page.locator('#btn-issues, #btn-pulls, #btn-queue, #btn-new');
     assert.deepEqual(await work.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [0, 0, 0, 0]);
+    assert.equal(await page.locator('#workers .lite-empty').textContent(), 'No workers here.');
     await floor.selectOption('plimbo');
     await page.locator('#btn-new').waitFor();
     assert.deepEqual(await work.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [1, 1, 1, 1]);
