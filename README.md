@@ -442,6 +442,7 @@ Every change to the app that lands on `main` is published as a GitHub release by
 - [Azure reference](docs/azure.md): picking a VM size, pausing, and everything `deploy/azure.sh` does
 - [How it works](docs/how-it-works.md): the architecture, and security notes
 - [Code layout](docs/code-layout.md): where the code lives, adding a feature or an agent provider, and the size guard
+- Check manager and teammate flows against a disposable office with the [colleague staging harness](docs/code-layout.md#colleague-staging).
 
 ## License
 
