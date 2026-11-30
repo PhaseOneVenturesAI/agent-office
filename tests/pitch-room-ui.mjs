@@ -76,7 +76,7 @@ async function openTable(page) {await stand(page,13.7,9.3,13.7,10.75,-.65);await
 const shot=async(page,name)=>{await page.waitForTimeout(300);await page.screenshot({path:`${out}/${name}.png`});};
 try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});await setup(page);await openTable(page);
-  await page.getByText('Ask Plimbo lead to add a Design lead',{exact:true}).waitFor();
+  await page.getByText('Ask Plimbo Studio lead to add a Design lead',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.pitch-departments button').allTextContents(),['Marketing','Design','Product','Growth/Sales','Support']);
   await page.getByRole('button',{name:'Marketing',exact:true}).click();
   await page.getByRole('dialog',{name:'Lead chat'}).waitFor();
@@ -126,7 +126,7 @@ try {
   // The live site plays on the wall in a sandboxed frame; served by a local route so no external site is called.
   await page.route('https://example.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>Live Plimbo</h1>'}));
   pitch.status='ready';pitch.pieces=[{id:'home',kind:'site',title:'Home page',url:'https://example.com/v1',images:[],notes:['Versioned site']},{id:'slides',kind:'slides',title:'Launch deck',images:[],notes:[]}];snapshot();pitchChanged(office.ctx);
-  await page.getByText('Pitch ready: Plimbo Marketing',{exact:false}).waitFor();await shot(page,'04-ready-alert-desktop');await page.getByRole('button',{name:'Go there',exact:true}).click();
+  await page.getByText('Pitch ready: Plimbo Studio Marketing',{exact:false}).waitFor();await shot(page,'04-ready-alert-desktop');await page.getByRole('button',{name:'Go there',exact:true}).click();
   await page.waitForTimeout(1600);assert.ok(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-room').userData.dim<.4));
   assert.ok(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-follow-spotlight').intensity>0));
   await stand(page,14.3,9.3,16.1,9.5,.08);
