@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import path from 'node:path';
 import type { Nodes } from '../nodes.js';
 import type { HQ } from './index.js';
-import { snapshot, short } from '../cubbies/snapshot.js';
+import { snapshot, short } from './snapshot.js';
 import { macSignature, type MacProject, MAC_BYTES } from './wire.js';
 import type { LeadSource } from './leads.js';
 import { PitchStore } from '../pitch/store.js';
@@ -47,8 +47,7 @@ export class HQMac {
       }
       chmodSync(this.file, 0o600);
     }
-    const previous = nodes.extension;
-    nodes.extension = (node, owner, raw) => this.accept(node, owner, raw) || (previous?.(node, owner, raw) ?? false);
+    nodes.extension = (node, owner, raw) => this.accept(node, owner, raw);
   }
   private link(owner: string, computerId: string, computerName: string) {
     const floor = this.hqFloor();
@@ -147,14 +146,14 @@ export class HQMac {
     if (!live) return;
     const offline = (last?: LeadStatus): LeadStatus => ({ ...last, status: 'off', updatedAt: live.observedAt });
     const stale = (needs?: HQNeeds) => needs && { ...needs, stale: true };
-    return live.projects.map(row => ({ mac: true, floorId: '', projects: [{ ...row.project, leadStatus: offline(row.project.leadStatus), needs: stale(row.project.needs),
+    return live.projects.map(row => ({ projects: [{ ...row.project, leadStatus: offline(row.project.leadStatus), needs: stale(row.project.needs),
       departmentLeads: row.project.departmentLeads.map(d => ({ ...d, leadStatus: offline(d.leadStatus), needs: stale(d.needs) })) }], agents: [], computerName: live.computerName, observedAt: live.observedAt }));
   }
   projects(owner: string) { return this.freshest(owner)?.live.projects.map(p => p.project); }
   sources(owner: string): LeadSource[] | undefined {
     const fresh = this.freshest(owner); if (!fresh) return;
     const { live } = fresh;
-    return live.projects.map(row => ({ mac: true, floorId: '', projects: [row.project], agents: row.agents, pitch: row.pitch,
+    return live.projects.map(row => ({ projects: [row.project], agents: row.agents,
       computerName: live.computerName, observedAt: live.observedAt }));
   }
 
@@ -169,7 +168,6 @@ export class HQMac {
   accept(nodeId: string, owner: string | undefined, raw: unknown): boolean {
     const r = this.records.get(nodeId);
     if (!r) return false;
-    // Consume all frames for HQ invitations: they can never become cubby connections.
     if (!owner || owner !== r.owner || !this.hq.owns(owner) || !this.hq.is(r.floor) || !this.nodes.isOnline(nodeId) || !raw || typeof raw !== 'object') return true;
     const f = raw as any;
     if (f.t === 'hq.limits') {
@@ -216,7 +214,7 @@ export class HQMac {
       if (!row || !Array.isArray(row.agents) || (workers += row.agents.length) > 64) return true;
       const clean = snapshot({ agents: row.agents, projects: [row.project], pitch: row.pitch, draft: row.draft, observedAt: f.observedAt }, this.now());
       if (!clean?.projects?.[0]) return true;
-      const { own: _own, workers: _workers, ...project } = clean.projects[0];
+      const { workers: _workers, ...project } = clean.projects[0];
       // Department positions are the send target: never shift them by dropping malformed entries.
       if (project.departmentLeads.length !== row.project.departmentLeads.length) return true;
       const agents = clean.agents.flatMap((a, i) => {

@@ -1,18 +1,14 @@
+import { boundMacSnapshot } from '../src/server/hq/local/bounds.js';
+import { MAC_BYTES, type MacSnapshot } from '../src/server/hq/wire.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { appendFeedback } from '../src/server/cubbies/local/feedback.js';
-import { localDesign } from '../src/server/cubbies/local/design.js';
 import { cleanDraftBoards } from '../src/server/drafts/boards.js';
 import { boardFeedbackBytes, feedbackBytes, FEEDBACK_FULL } from '../src/server/drafts/feedback-budget.js';
-import { BOARD_TOO_BIG, publication } from '../src/server/cubbies/publication.js';
-import { draftsHandlers } from '../src/server/ws/handlers/drafts.js';
-import type { CubbyAgent } from '../src/shared/protocol/cubbies.js';
 import { DRAFT_LIMITS } from '../src/shared/protocol/drafts.js';
-import type { LocalConfig } from '../src/server/cubbies/local/config.js';
-import { boardFixture, png } from './support/draft-board.js';
 
 import { kickoffDocuments } from '../src/server/drafts/documents.js';
 const now = 1_800_000_000_000;
@@ -36,33 +32,16 @@ test('feedback budget counts UTF-8 and escaping with room for maximum IDs and ti
   assert.ok(feedbackBytes(note) >= Buffer.byteLength(JSON.stringify(note)) + 1);
 });
 
-test('maximum ASCII board metadata and a full feedback budget publish under 64 KiB and kickoff exports every note', async t => {
-  const f = boardFixture(t), boards = fullBoard();
-  const frame = { t: 'cubby.snapshot' as const, floorId: f.def.id, observedAt: Date.now(), agents: [],
-    plan: Array(16).fill('P'.repeat(240)), needsYou: Array(16).fill('N'.repeat(240)), draft: boards };
+test('a full ASCII board fits a Mac snapshot, and kickoff exports every note', t => {
+  const boards = fullBoard();
+  const frame: MacSnapshot = { t: 'hq.snapshot', computerId: 'mac', observedAt: Date.now(),
+    projects: [{ project: { name: 'Board', hasMainLead: true, departmentLeads: [] }, agents: [], draft: boards }] };
   const bytes = Buffer.byteLength(JSON.stringify(frame));
-  assert.ok(bytes < 60 * 1024, `${bytes} bytes leaves at least 4 KiB of headroom`);
-  t.diagnostic(`Full board frame: ${bytes} bytes; ${65536 - bytes} bytes below the cap`);
-  assert.equal(publication(frame), frame);
-  f.ws.frame(frame);
-  const held = f.cubbies.draftBoards(f.setup.id, 'alice')!;
-  assert.deepEqual([...held.ideas, ...held.screens].map(c => c.feedback), [...boards.ideas, ...boards.screens].map(c => c.feedback));
+  assert.ok(bytes < MAC_BYTES, `${bytes} bytes leaves at least 4 KiB of headroom`);
+  t.diagnostic(`Full board frame: ${bytes} bytes`);
+  assert.deepEqual(boundMacSnapshot(frame).projects[0].draft, boards);
   const exported = kickoffDocuments('Board', boards)['docs/FEEDBACK.md'].toString();
   for (const card of [...boards.ideas, ...boards.screens]) for (const note of card.feedback) assert.ok(exported.includes(`${note.at}: ${note.text}`), note.id);
-});
-
-test('overflow frame keeps the last full office board and images while updating owner-visible error and roster', t => {
-  const f = boardFixture(t); f.upload();
-  const before = f.cubbies.draftBoards(f.setup.id, 'alice');
-  for (const status of ['working', 'idle'] as const) {
-    f.ws.frame(publication({ t: 'cubby.snapshot', floorId: f.def.id, observedAt: Date.now(), plan: [], needsYou: [],
-      agents: [{ id: 'builder', role: 'builder', tool: 'codex', task: 'Design', branch: 'main', status }],
-      draft: { ...f.boards, decisions: ['x'.repeat(65536)] } }));
-    const cubby = f.cubbies.state(f.def.id, 'alice').cubbies[0];
-    assert.equal(cubby.interior?.error, BOARD_TOO_BIG); assert.equal(cubby.interior?.agents[0].status, status);
-    assert.deepEqual(f.cubbies.draftBoards(f.setup.id, 'alice'), before);
-    assert.ok(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash));
-  }
 });
 
 test('full board refuses new feedback without changing the Mac file, then accepts after local resolution', t => {

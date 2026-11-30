@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NativeLead, CODEX_BLOCKER, sessionBusy, APPROVAL_NOTICE } from '../src/server/cubbies/local/lead.js';
-import { persistSelection, type LocalConfig } from '../src/server/cubbies/local/config.js';
+import { NativeLead, sessionBusy, APPROVAL_NOTICE } from '../src/server/cubbies/local/lead.js';
+import type { LocalConfig } from '../src/server/cubbies/local/config.js';
 
 const session = '12345678-1234-1234-1234-123456789abc';
 function fixture(t: any, body?: string, fresh = false) {
-  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'cubby-lead-')));
+  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'native-lead-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const project = path.join(home, 'repo'), state = path.join(home, 'state'), claudeHome = path.join(home, 'claude');
   mkdirSync(project); mkdirSync(state);
@@ -30,9 +30,8 @@ const frame=JSON.parse(input); if(frame.type!=='user'||frame.message.content!=='
 fs.writeFileSync(${JSON.stringify(native)},'native session exists');
 ${code}
 });`, { mode: 0o700 });
-  const config: LocalConfig = { floor: 'f', project, roots: [project], branches: new Map([[project, 'main']]), state,
-    computerId: session, provider: 'claude', session, executable, claudeHome, fresh };
-  persistSelection(config);
+  const config: LocalConfig = { project, roots: [project], state, session, executable, claudeHome, fresh };
+  if (fresh) writeFileSync(path.join(state, 'session.json'), JSON.stringify({ session, authorizedNew: true }));
   const lead = new NativeLead(config, async () => ({ complete: true, processes: [] }));
   t.after(() => lead.stop());
   return { home, config, lead, capture, native };
@@ -57,11 +56,6 @@ test('locally authorized new lead gets one UUID then resumes it; deleting its na
   assert.equal(JSON.parse(readFileSync(path.join(f.config.state, 'session.json'), 'utf8')).authorizedNew, false);
   rmSync(f.native);
   await assert.rejects(f.lead.send('owner message', new AbortController().signal), /missing or archived/);
-});
-
-test('Codex fails explicitly without spawning or faking desktop chat', async (t) => {
-  const f = fixture(t); f.config.provider = 'codex';
-  await assert.rejects(f.lead.send('owner message', new AbortController().signal), { message: CODEX_BLOCKER });
 });
 
 test('native approval refusals become a local-terminal notice, never new remote controls', async (t) => {

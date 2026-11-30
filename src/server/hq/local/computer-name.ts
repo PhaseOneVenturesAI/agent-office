@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 
 /**
  * What the owner calls this computer: on a Mac its Sharing name without the owner's name in front
- * ("Jonathan’s Mac mini" is "Mac mini", so the cubby says "Runs on your Mac mini"), else its hostname.
+ * ("Jonathan’s Mac mini" is "Mac mini"), else its hostname.
  */
 export function friendlyName(): string {
   if (process.platform === 'darwin') {

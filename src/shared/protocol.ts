@@ -4,9 +4,7 @@ import type { HQClientMsg, HQServerMsg } from './protocol/hq.js';
 export * from './protocol/hq.js';
 import type { PitchClientMsg, PitchServerMsg } from './protocol/pitch.js';
 export * from './protocol/pitch.js';
-import type { CubbiesClientMsg, CubbiesServerMsg } from './protocol/cubbies.js';
 import type { DraftsClientMsg, DraftsServerMsg } from './protocol/drafts.js';
-export * from './protocol/cubbies.js';
 export * from './protocol/drafts.js';
 // Wire protocol between browser and server. Every WebSocket frame is one JSON object.
 //
@@ -60,7 +58,6 @@ export * from './protocol/workers.js';
 export type ClientMsg = StudioClientMsg
   | HQClientMsg
   | PitchClientMsg
-  | CubbiesClientMsg
   | DraftsClientMsg
   | DeliveryClientMsg
   | ConversationClientMsg
@@ -96,7 +93,6 @@ export type ClientMsg = StudioClientMsg
 export type ServerMsg = StudioServerMsg
   | HQServerMsg
   | PitchServerMsg
-  | CubbiesServerMsg
   | DraftsServerMsg
   | DeliveryServerMsg
   | ConversationServerMsg

@@ -83,14 +83,12 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
       } else ctx.sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
     }
     ctx.floors.delete(floor.id);
-    ctx.cubbies?.dropDraftImages(floor.id);
     floorsChanged();
     // Its workers made room under the worker limit.
     ctx.pumpQueues();
   };
 
   const closeFloor = (floor: Floor, who: string): Promise<string | undefined> => {
-    if (ctx.drafts?.isKicking(floor.id)) return Promise.resolve('Wait for kickoff to finish before removing this floor');
     const existing = closing.get(floor);
     if (existing) return existing;
     const task = removeFloor(floor, who);

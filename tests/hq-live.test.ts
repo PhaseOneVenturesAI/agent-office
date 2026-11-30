@@ -4,11 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSyn
 import path from 'node:path';
 import { presence } from '../src/server/cubbies/local/presence.js';
 import { readNeeds, needsFor } from '../src/server/cubbies/local/needs.js';
-import { readProjects } from '../src/server/hq/projects.js';
 import { cleanProjects, publicProjects, leadId } from '../src/shared/protocol/hq.js';
 import { projectLeads, type LeadSource } from '../src/server/hq/leads.js';
 import { liveProjects } from '../src/server/hq/live.js';
-import { snapshot } from '../src/server/cubbies/snapshot.js';
+import { snapshot } from '../src/server/hq/snapshot.js';
 import type { HQProject } from '../src/shared/protocol/hq.js';
 
 function files(t: any) {
@@ -20,10 +19,10 @@ function files(t: any) {
   return { dir, repo, tree, runs };
 }
 const needs = { open: 2, items: ['<img src=x onerror=alert(1)> Review'], stale: false, at: new Date().toISOString() };
-const p: HQProject = { own: true, name: 'Office', lead: 'main-lead', hasMainLead: true, departmentLeads: [{ department: 'Design', title: 'Design lead', lead: 'design-lead' }], needs };
+const p: HQProject = { name: 'Office', lead: 'main-lead', hasMainLead: true, departmentLeads: [{ department: 'Design', title: 'Design lead', lead: 'design-lead' }], needs };
 const agent = (id: number, lead?: string) => ({ id: `harness:${id}`, tool: 'codex', role: 'builder' as const, task: `Task ${id}`, branch: 'refs/heads/topic', status: 'working' as const, startedAt: id, ...(lead ? { lead } : {}) });
-const source = (): LeadSource => ({ floorId: 'project', projects: [p], cubby: { id: 'cubby', slot: 0, ownerName: 'Owner', mine: true, lamp: 'working', working: 1,
-  interior: { computerName: 'Mac', leadName: 'Lead', look: { skin: 0, hair: 0, style: 0 }, agents: [agent(1, p.lead), agent(2, 'design-lead'), agent(3), agent(4, 'unknown')], needsYou: [], plan: [], chat: [] } } });
+const source = (): LeadSource => ({ projects: [p], computerName: 'Mac', observedAt: Date.now(),
+  agents: [agent(1, p.lead), agent(2, 'design-lead'), agent(3), agent(4, 'unknown')] });
 
 test('presence lead identity is strict, bounded, additive and scoped; dead and malformed files disappear', t => {
   const f = files(t);
@@ -60,14 +59,11 @@ test('needs file is bounded and read-only; missing, malformed, unknown counts, s
   const link = path.join(f.dir, 'needs-link'); symlinkSync(file, link); assert.equal(readNeeds(link).error, true);
 });
 
-test('registry needs match worktree paths, never display names; project and wire cleaning retain only bounded metadata', t => {
-  const f = files(t), registry = path.join(f.dir, 'projects.json');
-  writeFileSync(registry, JSON.stringify({ projects: { otherName: { name: 'Office', path: f.repo, leadSessionId: 'main-lead', departmentLeads: [{ department: 'Design', title: 'Design', sessionId: 'design-lead' }] } } }));
-  const projects = readProjects(registry, { project: f.tree, roots: [f.repo, f.tree] }, { entries: [{ path: f.tree, needs }] });
-  assert.equal(projects[0].needs?.open, 2); assert.equal(projects[0].own, true); assert.equal(projects[0].lead, 'main-lead');
-  assert.deepEqual(cleanProjects(projects), projects);
+test('Mac project views keep the needs count and redact the lines and session identifiers for managers', () => {
+  const projects = cleanProjects([p]);
   const manager = publicProjects(projects, false), owner = publicProjects(projects, true);
-  assert.deepEqual(manager[0].needs?.items, []); assert.equal(owner[0].needs?.items[0], needs.items[0]);
+  assert.deepEqual(manager[0].needs?.items, []);
+  assert.equal(owner[0].needs?.items[0], needs.items[0]);
   assert.doesNotMatch(JSON.stringify(manager), /main-lead|design-lead|onerror|sources|path/);
 });
 
@@ -77,20 +73,18 @@ test('one helper per HQ floor, exact lead desk or scoped CEO fallback, newest fi
   assert.deepEqual(result[0].workers?.map(w => w.id), ['harness:4', 'harness:3', 'harness:2', 'harness:1']);
   assert.equal(result[0].workers?.find(w => w.id === 'harness:2')?.departmentIndex, 0);
   assert.ok(result[0].workers?.filter(w => w.id !== 'harness:2').every(w => w.departmentIndex === undefined));
-  assert.deepEqual(liveProjects([p], [{ ...s, projects: [], cubby: { ...s.cubby, interior: { ...s.cubby.interior!, agents: [agent(8, 'unknown')] } } }])[0].workers, undefined);
-  assert.equal(liveProjects([p], [{ ...s, cubby: { ...s.cubby, lamp: 'asleep' } }])[0].workers, undefined);
+  assert.deepEqual(liveProjects([p], [{ ...s, projects: [], agents: [agent(8, 'unknown')] }])[0].workers, undefined);
+  assert.equal(liveProjects([p], [{ ...s, observedAt: Date.now() - 60_001 }])[0].workers, undefined);
 });
 
-test('stable dual-floor identities and source scope; CEO needs OR, department exclusion and manager privacy', () => {
-  const s = source(), floors = [{ id: 'project' }];
+test('linked lead identity is stable with or without a floor; needs belong to the CEO', () => {
+  const s = source(), floors = [{ id: 'project', name: 'Office' }];
   const leads = projectLeads([p], [s], floors, true);
-  assert.deepEqual(leads.map(l => l.where), ['hq', 'hq']); assert.equal(leads[0].needsYou, true); assert.equal(leads[1].needsYou, false);
+  assert.deepEqual(leads.map(l => l.floorId), ['project', 'project']);
+  assert.deepEqual(leads.map(l => l.id), projectLeads([p], [s], [], true).map(l => l.id));
+  assert.equal(leads[0].needsYou, true); assert.equal(leads[1].needsYou, false);
   const managers = projectLeads([p], [s], floors, false);
   assert.deepEqual(managers[0].needs?.items, []); assert.doesNotMatch(JSON.stringify(managers), /onerror/);
-  assert.deepEqual(projectLeads([p], [s], [], true).map(l => l.where), ['hq', 'hq']);
-  assert.equal(projectLeads([{ ...p, lead: 'elsewhere' }], [{ ...s, projects: [{ ...p, lead: 'elsewhere' }] }], floors, true)[0].where, 'hq');
-  const pitch: any = { status: 'ready', pieces: [{}] };
-  s.cubby.interior!.needsYou = ['Existing private line'];
-  const zero = projectLeads([{ ...p, needs: { ...needs, open: 0 } }], [s], floors, false)[0];
-  assert.equal(zero.needsYou, true); assert.deepEqual(zero.cubby?.interior?.needsYou, []);
+  const zero = projectLeads([{ ...p, needs: { ...needs, open: 0 } }], [s], floors, true)[0];
+  assert.equal(zero.needsYou, false);
 });

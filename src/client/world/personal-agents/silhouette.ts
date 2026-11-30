@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { OwnerColor } from '../../../../shared/personal-agents/appearance';
+import type { OwnerColor } from '../../../shared/personal-agents/appearance';
 
 // Keep the frosted shapes' original translucency and unlit material; only their tint changes.
 const materials = new Map<OwnerColor, THREE.MeshBasicMaterial>();

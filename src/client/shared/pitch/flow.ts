@@ -49,7 +49,7 @@ export function pitchPanel(net: Net, initial?: string) {
       lead && mine ? h('button.btn', { onclick: () => openTalk(net, lead.id) }, 'Chat with lead') : null,
       brief ? h('article.pitch-brief', {}, h('h3', {}, brief.title), h('p', {}, `Audience: ${brief.audience}`), h('p', {}, `Goal: ${brief.goal}`), h('p', {}, `Constraints: ${brief.constraints.join(' · ')}`)) : null,
       p ? h('section', { 'aria-label': 'Directions' }, h('h3', {}, 'Directions'), ...(p.directions ?? []).map(d => h('article.pitch-direction', { 'data-pitch-card': `direction-${d.id}` },
-        d.image && v ? h('img', { src: pitchImageUrl(v.cubbyId, d.image.hash), alt: d.title }) : null,
+        d.image && v ? h('img', { src: pitchImageUrl(v.publicationId, d.image.hash), alt: d.title }) : null,
         h('h4', {}, d.title), h('p', {}, d.summary), h('button.btn', { disabled: !mine || !!v?.readOnly || !!p.picked, onclick: () => act('pick', d.id) }, p.picked === d.id ? 'Picked' : 'Pick')))) : null,
       p ? h('section.pitch-progress', { 'aria-label': 'Build progress' }, h('h3', {}, `${p.status === 'ready' ? 'Ready to pitch' : 'Build progress'} · ${p.version}`),
         h('p', {}, lead?.doing ?? ''), ...(lead?.helpers ?? []).map(w => h('p', {}, `${w.title}${w.doing ? ` · ${w.doing}` : ''}`)),

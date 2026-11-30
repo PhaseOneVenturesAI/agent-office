@@ -4,8 +4,11 @@ import type { Client } from '../../office/client.js';
 import type { HandlerMap, ViewPieces } from './types.js';
 import { draftFeedback } from '../../hq/reviews.js';
 
-export const draftsView: ViewPieces['drafts'] = (ctx, floor, c) =>
-  ctx.hq?.studio?.state(floor?.id, c.accountId, ctx.drafts?.state(floor?.id, c.accountId, ctx.cubbies) ?? { enabled: false, canStart: false }) ?? ctx.drafts?.state(floor?.id, c.accountId, ctx.cubbies) ?? { enabled: false, canStart: false };
+export const draftsView: ViewPieces['drafts'] = (ctx, floor, c) => {
+  const state = ctx.drafts?.state(floor?.id, c.accountId) ?? { enabled: false, canStart: false };
+  if (state.here && c.accountId) state.here.ownerColor = ctx.ownerAppearance.color(c.accountId);
+  return ctx.hq?.studio?.state(floor?.id, c.accountId, state) ?? state;
+};
 const last = new WeakMap<Client, string>();
 export function draftsChanged(ctx: Ctx) {
   if (!ctx.drafts) return;
@@ -16,10 +19,6 @@ export function draftsChanged(ctx: Ctx) {
   }
 }
 export const draftsHandlers = {
-  'drafts.new'(ctx, c) { ctx.warn(c, 'Use New project through your Mac link'); },
-  'drafts.kickoff'(ctx, c, msg) {
-    ctx.sendTo(c, { t: 'drafts.kickoffFailed', floorId: msg.floorId, error: 'This draft predates the Mac Studio; start a New project' });
-  },
   'drafts.feedback'(ctx, c, msg) {
     try {
       draftFeedback(ctx, c, msg);

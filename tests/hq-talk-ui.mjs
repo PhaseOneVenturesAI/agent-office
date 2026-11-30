@@ -31,12 +31,12 @@ Object.assign(macSnapshot.projects[0].project.departmentLeads[0], {
   needs: { open: 2, items: ['Needs your answer in T3'], stale: false, at: new Date().toISOString() },
 });
 macSnapshot.projects[1].project.blocked = 'dependency';
-const sources = macSnapshot.projects.map(row => ({ mac: true, floorId: '', projects: [row.project], agents: row.agents, computerName: 'Mac mini', observedAt: Date.now() }));
+const sources = macSnapshot.projects.map(row => ({ projects: [row.project], agents: row.agents, computerName: 'Mac mini', observedAt: Date.now() }));
 let held = [];
 const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine,
   ...(mine ? { mac: { computerName: 'Mac mini', connected: true, lastSeen: Date.now() } } : {}),
   projects: publicProjects(liveProjects(macSnapshot.projects.map(p => p.project), sources), mine),
-  leads: [{ id: 'cofounder', mac: true, project: 'HQ', projectIndex: -1, title: 'Cofounder', role: 'Chief of staff', computer: 'Mac mini', where: 'hq', needsYou: false, leadStatus: { status: 'unknown', updatedAt: 0 } }, ...projectLeads(macSnapshot.projects.map(p => p.project), sources, [{ id: 'normal', name: 'Plimbo' }], mine)].map(l => ({ ...l, ...(l.project === 'Plimbo' && l.departmentIndex === undefined ? { doing: 'editing hero.tsx' } : {}), conversation: relay.view('owner', l.id, mine ? 'owner' : 'manager'), messages: held.filter(m => m.lead === l.id) })) });
+  leads: [{ id: 'cofounder', mac: true, project: 'HQ', projectIndex: -1, title: 'Cofounder', role: 'Chief of staff', computer: 'Mac mini', needsYou: false, leadStatus: { status: 'unknown', updatedAt: 0 } }, ...projectLeads(macSnapshot.projects.map(p => p.project), sources, [{ id: 'normal', name: 'Plimbo' }], mine)].map(l => ({ ...l, ...(l.project === 'Plimbo' && l.departmentIndex === undefined ? { doing: 'editing hero.tsx' } : {}), conversation: relay.view('owner', l.id, mine ? 'owner' : 'manager'), messages: held.filter(m => m.lead === l.id) })) });
 const { HQTalk } = await tsImport('../src/server/hq/talk.ts', import.meta.url);
 const data = mkdtempSync(`${root}/.paradev/talk-ui-`);
 const linkFrames = [];
@@ -53,7 +53,7 @@ function publish() {
   push(page, { t: 'hq', view });
   push(page, { t: 'hq.leads', view: { ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine: roleNow === 'owner', manager: roleNow === 'manager', leads: view.leads } });
 }
-const pitch = { cubbyId: 'jonathan-cubby', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
+const pitch = { publicationId: 'mac-publication', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
   pitch: { department: 'Marketing', lead: 'Marketing lead', version: 'v1', status: 'ready', pieces: [{ id: 'site', kind: 'site', title: 'Home page', notes: ['A published fixture pitch'], images: [], url: 'https://example.com' }] } };
 const push = (page, m) => sockets.get(page).send(JSON.stringify(m));
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -220,8 +220,8 @@ try {
   assert.ok(watched.lines.some(t => t.includes('working')));
   assert.equal(watched.target, false); assert.doesNotMatch(watched.hint, /Talk|Listen|Knock/);
   await stand(-5, 12, -5, 9, .02); await page.keyboard.press('e');
-  assert.equal(await page.locator('.lead-talk, .cubby-chat').count(), 0);
-  assert.equal(sent.slice(beforeWatch).some(m => ['hq.talk', 'hq.message', 'cubbies.knock'].includes(m.t)), false);
+  assert.equal(await page.locator('.lead-talk').count(), 0);
+  assert.equal(sent.slice(beforeWatch).some(m => ['hq.talk', 'hq.message'].includes(m.t)), false);
   await shot('07-coworker-watch-only');
   await account('manager'); await enter(false); publish(); await open(main);
   assert.equal(await page.locator('.talk-log .talk-line').count(), 0);

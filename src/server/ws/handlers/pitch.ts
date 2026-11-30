@@ -6,10 +6,10 @@ import type { PitchClientMsg } from '../../../shared/protocol/pitch.js';
 import type { Ctx } from '../../office/context.js';
 import type { Client } from '../../office/client.js';
 import type { HandlerMap, ViewPieces } from './types.js';
-export const pitchView: ViewPieces['pitch'] = (ctx, floor, c) => ctx.hq?.is(floor?.id) ? hqPitch(ctx, c) : projectPitch(ctx, c) ?? (() => { const view = ctx.cubbies?.pitchView(floor?.id, c.out ? undefined : c.accountId); return view && { ...view, readOnly: true }; })();
+export const pitchView: ViewPieces['pitch'] = (ctx, floor, c) => ctx.hq?.is(floor?.id) ? hqPitch(ctx, c) : projectPitch(ctx, c);
 const last = new WeakMap<Client, string>();
 export function pitchChanged(ctx: Ctx) {
-  if (!ctx.cubbies) return;
+  if (!ctx.hq) return;
   const owners = new Set([...ctx.clients.values()].filter(c => !c.out && ctx.hq?.owns(c.accountId)).map(c => c.accountId!));
   for (const owner of owners) for (const view of ctx.hq.mac?.pitchViews(owner) ?? []) {
     if (!ctx.hq.mac!.decisions.ready(owner, view.project, view.pitch)) continue;

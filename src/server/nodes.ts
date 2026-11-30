@@ -40,7 +40,7 @@ interface SavedNode {
   visibility: NodeVisibility;
   /** The account that invited it, when the office has accounts. */
   owner?: string;
-  /** Cubby computers are visible only to their owner, including on the Satellites wall. */
+  /** Mac link computers are visible only to their owner, including on the Satellites wall. */
   ownerOnly?: boolean;
   /** An admin renamed it: the machine's next hello no longer overwrites the name. */
   custom?: boolean;

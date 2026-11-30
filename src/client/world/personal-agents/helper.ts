@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { Worker } from '../../../world/character/worker';
-import { mesh, toon } from '../../../world/toon';
-import { helperName, type OwnerColor } from '../../../../shared/personal-agents/appearance';
-import type { WorkerStatus, WorkerTask } from '../../../../shared/protocol';
+import { Worker } from '../character/worker';
+import { mesh, toon } from '../toon';
+import { helperName, type OwnerColor } from '../../../shared/personal-agents/appearance';
+import type { WorkerStatus, WorkerTask } from '../../../shared/protocol';
 import { PersonalNameplate } from './nameplate';
 import { OwnerRing } from './ring';
 

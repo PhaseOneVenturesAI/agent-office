@@ -30,7 +30,7 @@ const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4
   ...(mine ? { mac: { computerName: 'Mac mini', connected: true, lastSeen: Date.now() } } : {}),
   projects: publicProjects(liveProjects(macSnapshot.projects.map(p => p.project), sources), mine),
   leads: projectLeads(macSnapshot.projects.map(p => p.project), sources, [], mine) });
-const pitch = { cubbyId: 'jonathan-cubby', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
+const pitch = { publicationId: 'mac-publication', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
   pitch: { department: 'Marketing', lead: 'Marketing lead', version: 'v1', status: 'ready', pieces: [{ id: 'site', kind: 'site', title: 'Home page', notes: ['A published fixture pitch'], images: [], url: 'https://example.com' }] } };
 const push = (page, m) => sockets.get(page).send(JSON.stringify(m));
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -148,10 +148,6 @@ try {
   for (const status of ['working', 'idle', 'offline']) assert.ok(objects.labels.flat().some(l => l?.includes(status)), status);
   await stand(-3, 9, -3, -5, .03); await shot('03-hq-live-projects');
   await stand(-11.5, -2, -11.5, -7.5, .02); await shot('04-phone', () => stand(-11.5, -.4, -11.5, -7.5, .02));
-  // A Mac connection does not remove the existing cubby-only HQ projection.
-  const fallback = { ...hq(true), mac: undefined, projects: [projects[0]], leads: [{ ...hq(true).leads[0], mac: undefined, working: undefined }] };
-  push(page, { t: 'hq', view: fallback }); await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => window.__office.store.hq.projects.length), 1);
   await account('manager'); await enter(false);
   assert.equal(await page.evaluate(() => window.__office.office.hq.interactables.some(it => it.label === 'Link your Mac')), false);
   await page.evaluate(async id => { history.replaceState(null, '', `/?3d=1&link=${id}`); const m = await import('/features/hq/connection.ts'); m.wireMacConnection(window.__audit.ctx); }, pairingId);

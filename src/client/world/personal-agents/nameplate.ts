@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { disposeSprite } from '../../../world/toon';
+import { disposeSprite } from '../toon';
 
 /** One bounded, two-line plate. Redrawing preserves focus layers and preview visibility. */
 export class PersonalNameplate {

@@ -1,4 +1,4 @@
-// The Draft board on the 2D view (/lite, cubbies step 5): on a draft floor of yours, a button lists the
+// The Draft board on the 2D view (/lite): on a draft floor of yours, a button lists the
 // design board's ideas and screens with their thumbnails, and tapping one opens the same card window
 // as the 3D office's wall (shared/drafts/card.ts), feedback and all. No three.js and nothing of the 3D office.
 
@@ -33,16 +33,16 @@ function row(floorId: string, card: BoardCard, open: () => void): HTMLElement {
 }
 
 /** The list: ideas first, then screens. */
-function openBoardList(net: Net, openChat: (cubbyId: string) => void) {
+function openBoardList(net: Net) {
   const body = h('div.body');
   const el = h('div.modal.draft-board', { role: 'dialog', 'aria-label': 'Draft board' }, h('header', {}, h('h2', {}, '🧩 Draft board')), body);
   let key = '';
-  const open = (board: CardBoard, id: string) => openDraftCard({ send: (m) => net.send(m), openChat }, board, id);
+  const open = (board: CardBoard, id: string) => openDraftCard({ send: (m) => net.send(m) }, board, id);
   const paint = () => {
     const d = store.drafts.here;
     if (!d) {
       key = '';
-      return body.replaceChildren(h('p.cb-empty', {}, 'You’re not on a draft of yours any more.'));
+      return body.replaceChildren(h('p.dl-empty', {}, 'You’re not on a draft of yours any more.'));
     }
     const sections = (['ideas', 'screens'] as const).map((board) => ({ board, cards: boardCards(d.boards, board) }));
     const loaded = (c: BoardCard) => { const i = c.image ? draftImage(d.id, c.image) : null; return i === undefined ? 'l' : i ? 'i' : 't'; };
@@ -53,7 +53,7 @@ function openBoardList(net: Net, openChat: (cubbyId: string) => void) {
     body.replaceChildren(
       ...sections.flatMap(({ board, cards }) => [
         h('h3', {}, `${CARD_BOARD_TITLE[board]}${cards.length ? ` · ${cards.length}` : ''}`),
-        cards.length ? h('ul', {}, ...cards.map((c) => row(d.id, c, () => open(board, c.id)))) : h('p.cb-empty', {}, CARD_BOARD_EMPTY[board]),
+        cards.length ? h('ul', {}, ...cards.map((c) => row(d.id, c, () => open(board, c.id)))) : h('p.dl-empty', {}, CARD_BOARD_EMPTY[board]),
       ]),
     );
   };
@@ -62,7 +62,7 @@ function openBoardList(net: Net, openChat: (cubbyId: string) => void) {
   openModal(el, { doing: '🧩 looking at the draft board', onClose: () => { for (const off of offs) off(); } });
 }
 
-export function installLiteBoard(net: Net, openChat: (cubbyId: string) => void) {
+export function installLiteBoard(net: Net) {
   const button = $('btn-board') as HTMLButtonElement;
   const render = () => {
     const d = store.drafts.here;
@@ -71,7 +71,7 @@ export function installLiteBoard(net: Net, openChat: (cubbyId: string) => void) 
     const n = d ? [...d.boards.ideas, ...d.boards.screens].length : 0;
     button.querySelector('.n')!.textContent = n ? String(n) : '';
   };
-  button.addEventListener('click', () => openBoardList(net, openChat));
+  button.addEventListener('click', () => openBoardList(net));
   store.on('drafts', render);
   store.on('floor', render);
   render();

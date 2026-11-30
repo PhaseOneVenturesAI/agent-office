@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import type { Look } from '../../../../shared/avatar';
-import { outfitFor, personalName, type OwnerColor, type PersonalRole } from '../../../../shared/personal-agents/appearance';
-import { Person } from '../../../world/character/person';
+import type { Look } from '../../../shared/avatar';
+import { outfitFor, personalName, type OwnerColor, type PersonalRole } from '../../../shared/personal-agents/appearance';
+import { Person } from '../character/person';
 import { PersonalNameplate } from './nameplate';
 import { OwnerRing } from './ring';
-import { papers } from '../../../world/character/worker-props';
-import { mesh, toon } from '../../../world/toon';
+import { papers } from '../character/worker-props';
+import { mesh, toon } from '../toon';
 
 /** Personal outfits hang from the existing Person rig, just like its holiday outfit. */
 export class PersonalPerson extends Person {
@@ -89,8 +89,8 @@ export class PersonalPerson extends Person {
   }
 
   /** The roster status, as the office's worker models report it ('offline' while the computer sleeps). */
-  status: import('../../../../shared/protocol').WorkerStatus = 'starting';
-  setStatus(status: import('../../../../shared/protocol').WorkerStatus) { this.status = status; }
+  status: import('../../../shared/protocol').WorkerStatus = 'starting';
+  setStatus(status: import('../../../shared/protocol').WorkerStatus) { this.status = status; }
 
   override setDoing(text: string | undefined) {
     this.statusText = text ?? '';

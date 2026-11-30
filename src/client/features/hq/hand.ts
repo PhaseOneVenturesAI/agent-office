@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { PersonalPerson } from '../cubbies/personal-agents/person';
-/** Dim just the raised arm; restore shared cubby materials when this viewer loses the overlay. */
+import type { PersonalPerson } from '../../world/personal-agents/person';
+/** Dim just the raised arm; restore shared character materials when this viewer loses the overlay. */
 export class HandShade {
   private shaded = new Map<PersonalPerson, { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; copies: THREE.Material[] }[]>();
   set(person: PersonalPerson, dim: boolean) {

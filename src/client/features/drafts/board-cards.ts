@@ -1,4 +1,4 @@
-// E on a design board card (cubbies step 5): aiming at a card on the Ideas or Screens board says
+// E on a design board card: aiming at a card on the Ideas or Screens board says
 // "[E] Open <title>", and E opens it big in the card window (shared/drafts/card.ts, which the phone
 // uses too), with its feedback and a box to leave some. The wall redraws as each image comes in.
 
@@ -20,8 +20,6 @@ export interface DraftCardsDeps {
   boards: DraftBoardsView;
   /** Whether the draft is up (you're on it). */
   shown(): boolean;
-  /** Opens the draft's lead chat (where 📱 Add this device is). */
-  talk(cubbyId: string): void;
 }
 
 export function wireDraftCards(ctx: Ctx, deps: DraftCardsDeps) {
@@ -45,7 +43,7 @@ export function wireDraftCards(ctx: Ctx, deps: DraftCardsDeps) {
     use: onE((it) => {
       const at = boards.cardAt(it);
       if (!at || !store.drafts.here) return;
-      openDraftCard({ send: (m) => ctx.net.send(m), openChat: deps.talk, focus: true }, at.board, at.cardId);
+      openDraftCard({ send: (m) => ctx.net.send(m), focus: true }, at.board, at.cardId);
     }),
   });
 }

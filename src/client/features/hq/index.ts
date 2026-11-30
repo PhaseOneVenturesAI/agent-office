@@ -4,7 +4,7 @@ import { talkFloor } from './talk-floor';
 import { selectMacPitch } from './mac-lead';
 import { connectMac, wireMacConnection } from './connection';
 import { toast } from '../../ui/dom';
-import { wireHQLeads, type HQLeadDeps } from './leads';
+import { wireHQLeads } from './leads';
 import { hintTitle, key, onE } from '../../core/hint';
 import { openHQBoard } from './ui';
 import type * as THREE from 'three';
@@ -21,10 +21,10 @@ declare module '../../world/types' {
   }
 }
 /** An overlay with exact restoration, including the colliders of hidden desks. */
-export function installHQ(ctx: Ctx, deps: { idleAgents(): IdleAgent[] } & HQLeadDeps) {
-  wireHQLeads(ctx, deps);
+export function installHQ(ctx: Ctx, deps: { idleAgents(): IdleAgent[] }) {
+  wireHQLeads(ctx);
   wireTalk(ctx.net);
-  talkFloor(ctx, deps);
+  talkFloor(ctx);
   wireMacConnection(ctx);
   ctx.messages.on('hq.gong', msg => {
     if (store.hq?.floorId !== store.floor) return;

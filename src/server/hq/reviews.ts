@@ -36,7 +36,7 @@ export function draftFeedback(ctx: Ctx, c: Client, msg: DraftFeedbackMessage & {
 }
 export function pitchVerdict(ctx: Ctx, c: Client, msg: PitchVerdictClientMsg) {
   const account = owner(ctx, c), floor = ctx.floorOf(c);
-  const view = ctx.hq.mac?.pitchViews(account).find(v => v.cubbyId === msg.cubbyId && v.floorId === msg.floorId);
+  const view = ctx.hq.mac?.pitchViews(account).find(v => v.publicationId === msg.publicationId && v.floorId === msg.floorId);
   const project = view && ctx.hq.mac?.projects(account)?.find(p => p.name === view.project);
   const onProject = project && (project.repo ? floor?.def.repo?.toLowerCase() === project.repo.toLowerCase() : floor?.def.name === project.name);
   if (!view || (!ctx.hq.is(floor?.id) && !onProject) || view.pitch.version !== msg.version || !view.pitch.pieces.some(p => p.id === msg.pieceId)) throw Error('Choose the current pitch on its floor or HQ');

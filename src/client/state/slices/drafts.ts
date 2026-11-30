@@ -1,3 +1,4 @@
+import { isOwnerColor } from '../../../shared/personal-agents/appearance';
 import { projectName } from '../../../shared/protocol/studio';
 import type { Slice } from '../store';
 import { syncDraftImages } from '../../shared/drafts/images';
@@ -92,17 +93,16 @@ function cleanHere(x: unknown): DraftView | undefined {
   return {
     id: v.id,
     ...(v.studio === true ? { studio: true as const } : {}),
+    ...(isOwnerColor(v.ownerColor) ? { ownerColor: v.ownerColor } : {}),
     name,
     createdAt: typeof v.createdAt === 'number' ? v.createdAt : 0,
-    ...(typeof v.cubbyId === 'string' && v.cubbyId ? { cubbyId: v.cubbyId } : {}),
     ...(leadName ? { leadName } : {}),
     online: v.online === true,
     boards: cleanBoards(v.boards),
-    designers: Math.max(0, Math.min(2, Math.floor(Number(v.designers) || 0))),
   };
 }
 
-/** What a kicked-off floor keeps (cubbies step 3): text only, the brand as the boards keep it, the approved screens' titles. */
+/** What a kicked-off floor keeps: text only, the brand as the boards keep it, the approved screens' titles. */
 function cleanLaunched(x: unknown): Launched | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const l = x as Partial<Launched>;

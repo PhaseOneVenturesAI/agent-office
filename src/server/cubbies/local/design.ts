@@ -45,9 +45,17 @@ export function localDesign(project: string) {
   return { boards, images };
 }
 
+interface DesignImageChunk {
+  hash: string;
+  mime: DesignImage['meta']['mime'];
+  index: number;
+  total: number;
+  data: string;
+}
+
 /** Slow sockets must retry the same chunk, never silently skip bytes. Stop on reconnect. */
-export async function sendDesignImages(floorId: string, images: Iterable<DesignImage>, sent: Set<string>,
-  send: (frame: import('../../../shared/protocol/cubbies.js').CubbyNodeFrame) => boolean | void,
+export async function sendDesignImages(images: Iterable<DesignImage>, sent: Set<string>,
+  send: (frame: DesignImageChunk) => boolean | void,
   current: () => boolean): Promise<void> {
   const currentImages = [...images];
   const referenced = new Set(currentImages.map(image => image.meta.hash));
@@ -57,7 +65,7 @@ export async function sendDesignImages(floorId: string, images: Iterable<DesignI
     if (sent.has(image.meta.hash)) continue;
     const data = image.bytes.toString('base64'), total = Math.ceil(data.length / DRAFT_LIMITS.chunk);
     for (let index = 0; index < total; index++) {
-      const frame = { t: 'cubby.design-image' as const, floorId, hash: image.meta.hash, mime: image.meta.mime,
+      const frame = { hash: image.meta.hash, mime: image.meta.mime,
         index, total, data: data.slice(index * DRAFT_LIMITS.chunk, (index + 1) * DRAFT_LIMITS.chunk) };
       const deadline = Date.now() + 30_000;
       while (current() && send(frame) === false) {

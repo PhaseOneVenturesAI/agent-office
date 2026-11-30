@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { officeOrigin } from '../join-access.js';
 import { configureMac } from '../hq/local/config.js';
 import { MacConnector } from '../hq/local/connector.js';
-import { friendlyName } from '../cubbies/local/connector.js';
+import { friendlyName } from '../hq/local/computer-name.js';
 import { forgetToken, readToken, saveToken } from './credentials.js';
 import { AccessRequired, cachedAccess, connection, reconnect, request, signInNeeded } from './transport.js';
 import { startNeedsRefresh } from './needs-refresh.js';

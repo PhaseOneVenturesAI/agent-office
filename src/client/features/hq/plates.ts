@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { declutter, overlaps, screenBox, type Plate, type ScreenBox } from '../cubbies/personal-agents/declutter';
+import { declutter, overlaps, screenBox, type Plate, type ScreenBox } from '../../world/personal-agents/declutter';
 /** Keep the usual distant size; close plates stop growing at 1.3× their size at 3 m. */
 export function hqPlates(roots: THREE.Object3D[], camera: THREE.Camera): Plate[] {
   camera.updateMatrixWorld();

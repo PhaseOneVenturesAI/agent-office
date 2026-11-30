@@ -16,7 +16,7 @@ const projects = [
   { name: 'Garden', hasMainLead: false, departmentLeads: [] },
 ];
 const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine, projects, leads: leads(mine) });
-const pitch = { cubbyId: 'jonathan-cubby', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
+const pitch = { publicationId: 'mac-publication', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
   pitch: { department: 'Marketing', lead: 'Marketing lead', version: 'v1', status: 'ready', pieces: [{ id: 'site', kind: 'site', title: 'Home page', notes: ['A published fixture pitch'], images: [], url: 'https://example.com' }] } };
 const push = (page, m) => sockets.get(page).send(JSON.stringify(m));
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -63,8 +63,7 @@ async function elevator() {
 }
 async function enter(mine = true, data = projects) {
   await page.evaluate(() => { const s = window.__office.store; s.floor = 'hq'; s.project.name = 'HQ'; s.emit('project'); s.emit('floor'); });
-  push(page, { t: 'cubbies', state: { enabled: false, cubbies: [], setupAllowed: false } });
-  push(page, { t: 'hq', view: { ...hq(mine), projects: data } });
+  push(page, { t: 'hq', view: { ...hq(mine), projects: data } }); linked(mine);
   await page.waitForFunction(() => window.__office.office.hq.group.visible);
   await page.waitForFunction(() => window.__office.scene.getObjectByName('hq-leads')?.children.length > 0);
   await page.waitForTimeout(400);
@@ -86,8 +85,8 @@ async function shot(name, phone) {
     if (!await page.locator('.modal:visible').count()) { await page.keyboard.press('Shift'); await page.evaluate(() => window.__audit.parts.focus.backToGame()); }
     await page.waitForTimeout(250);
     if (name.startsWith('10-') || name.startsWith('11-') || name.startsWith('12-')) {
-      assert.equal(await page.locator('.cb-send button').evaluate(el => {
-        const r = el.getBoundingClientRect(), parent = el.closest('.cb-main').getBoundingClientRect();
+      assert.equal(await page.locator('.talk-form button').evaluate(el => {
+        const r = el.getBoundingClientRect(), parent = el.closest('.body').getBoundingClientRect();
         return r.bottom <= parent.bottom && r.right <= innerWidth && r.left >= 0;
       }), true, `${name} ${suffix}: composer is fully visible`);
     }
@@ -95,50 +94,36 @@ async function shot(name, phone) {
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
-let where = 'hq', needsYou = false, fingerprint = '';
-const held = [], deliveredLines = [];
-const labelled = item => `Message from ${item.manager} (HQ manager; can't approve merges, publishes or spending): ${item.text}`;
-const ownerCubby = () => ({ id: 'jonathan-cubby', slot: 0, ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine: true, lamp: 'working', working: 1,
-  interior: { computerId: 'mac-fixture', computerName: 'Mac mini', leadName: 'Nova', look: { skin: 0, hair: 0, style: 0 },
-    agents: [{ id: 'lead', tool: 'Claude', role: 'lead', task: 'Lead', branch: 'main', status: 'working' }], plan: [], needsYou: needsYou ? ['Review the pitch'] : [],
-    ownerDevices: [{ fingerprint, label: 'Browser', addedAt: 1 }], chat: [{ id: 'same-thread', role: 'assistant', text: 'The same conversation from Plimbo.', at: 1 }, ...deliveredLines] } });
-function leads(mine = true) {
-  const c = ownerCubby();
-  if (!mine) { c.mine = false; c.watching = true; delete c.interior.ownerDevices; delete c.interior.computerId; }
-  return projects.flatMap((p, projectIndex) => [
-    ...(p.hasMainLead ? [{ id: `project-${projectIndex}-ceo`, project: p.name, projectIndex, role: 'CEO', title: 'Main lead', computer: 'Mac mini',
-      where: projectIndex === 0 ? where : 'hq', needsYou: projectIndex === 0 && needsYou, ...(projectIndex === 0 ? { floorId: 'normal', cubby: c, messages: held.map(i => ({ ...i })) } : {}) }] : []),
-    ...p.departmentLeads.map((d, departmentIndex) => ({ id: `project-${projectIndex}-department-${departmentIndex}`, project: p.name, projectIndex, departmentIndex,
-      role: d.department, title: d.title, computer: 'Mac mini', where: 'hq', needsYou: false })),
-  ]);
-}
-async function projectFloor(hqEnabled = true, mine = true) {
-  await leave();
-  const c = ownerCubby();
-  if (!mine) { delete c.interior; c.mine = false; }
-  if (hqEnabled) { const lead = leads(mine)[0]; delete lead.messages; c.hqLead = { hqFloorId: 'hq', lead }; }
-  push(page, { t: 'cubbies', state: { enabled: true, floorId: 'normal', setupAllowed: true, cubbies: [c] } });
-  await page.waitForFunction(() => window.__audit.parts.cubbies.rooms().get(0)?.info?.id === 'jonathan-cubby');
-  await page.waitForTimeout(250);
-}
-async function useLead(id, card = false, away = false) {
-  await page.evaluate(({id, card, away}) => {
-    const a = window.__audit, g = a.ctx.scene.getObjectByName(away ? 'hq-away-cards' : 'hq-leads');
-    let it; g.traverse(o => { const t = o.userData.interact; if (t?.kind === 'hqlead' && t.lead.id === id && !!t.card === card) it = t; });
-    if (!it) throw Error(`Missing lead target ${id} card=${card}`);
-    a.ctx.interactions.use(it, 'E');
-  }, { id, card, away });
-}
-async function cubbyView() {
-  return page.evaluate(() => {
-    const r = window.__audit.parts.cubbies.rooms().get(0), lead = r?.interior?.lead?.root;
-    const cards = []; window.__office.scene.getObjectByName('hq-away-cards')?.traverse(o => { if (o.name === 'hq-lead-status') { r.group.updateWorldMatrix(true, false); const local = r.group.worldToLocal(o.position.clone()); cards.push({ ...o.userData, withinRoom: Math.abs(local.x) + o.geometry.parameters.width / 2 < r.place.width / 2 }); } });
-    return { body: lead?.visible, cards, watching: r.info?.watching, interior: !!r.interior };
+let needsYou = false;
+const held = [], delivered = [];
+function leads(mine) {
+  return projects.flatMap((project, projectIndex) => {
+    const base = { mac: true, project: project.name, projectIndex, computer: 'Mac mini', floorId: projectIndex === 0 ? 'normal' : undefined };
+    return [
+      ...(project.hasMainLead ? [{ ...base, id: `project-${projectIndex}-ceo`, role: 'CEO', title: 'Main lead', needsYou: projectIndex === 0 && needsYou,
+        ...(projectIndex === 0 ? { messages: held, conversation: mine ? [{ id: 'same-thread', role: 'assistant', text: 'The same conversation from Plimbo.', at: 1, state: 'replied' }, ...delivered] : [] } : {}) }] : []),
+      ...project.departmentLeads.map((d, departmentIndex) => ({ ...base, id: `project-${projectIndex}-department-${departmentIndex}`, departmentIndex, role: d.department, title: d.title, needsYou: false })),
+    ];
   });
+}
+function linked(mine, manager = !mine) {
+  push(page, { t: 'hq.leads', view: { ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine, manager, leads: leads(mine) } });
+}
+async function projectFloor(mine = true) {
+  await leave(); linked(mine, false);
+  await page.waitForFunction(() => window.__office.scene.getObjectByName('project-body-project-0-ceo'));
+}
+async function useLead(id, project = false) {
+  await page.evaluate(({ id, project }) => {
+    const a = window.__audit, g = a.ctx.scene.getObjectByName(project ? 'linked-project-leads' : 'hq-leads');
+    let it; g.traverse(o => { const t = o.userData.interact; if (t?.kind === 'hqlead' && t.lead.id === id) it = t; });
+    if (!it) throw Error(`Missing lead target ${id}`);
+    a.ctx.interactions.use(it, 'E');
+  }, { id, project });
 }
 async function leadView() {
   return page.evaluate(async () => {
-    const { screenBox, overlaps, headBox } = await import('/features/cubbies/personal-agents/declutter.ts');
+    const { screenBox, overlaps, headBox } = await import('/world/personal-agents/declutter.ts');
     const o = window.__office, g = o.scene.getObjectByName('hq-leads'), bodies = [], cards = [];
     g.traverse(obj => {
       if (obj.name.startsWith('hq-body-')) {
@@ -170,36 +155,36 @@ try {
   }
   await page.mouse.click(720, 700);
   await shot('01-hq-project-leads', () => stand(-12.7, 7, -12.7, -6, .02));
-  await useLead('project-0-ceo'); await page.waitForSelector('.cubby-chat');
-  assert.match(await page.locator('.cb-log').innerText(), /same conversation from Plimbo/);
-  assert.equal(await page.locator('.cubby-chat textarea:visible').count(), 0, 'legacy threads are history only');
+  await useLead('project-0-ceo'); await page.waitForSelector('.lead-talk');
+  assert.match(await page.locator('.talk-log').innerText(), /same conversation from Plimbo/);
+  assert.equal(await page.locator('.lead-talk textarea:visible').count(), 1);
   await close();
-  await useLead('project-0-department-0'); await page.waitForSelector('.hq-lead-card');
-  assert.match(await page.locator('.hq-lead-card').innerText(), /Talk to Marketing lead in the Claude app on Mac mini/);
-  assert.equal(await page.locator('.hq-lead-card textarea').count(), 0); await shot('06-department-lead-card'); await page.keyboard.press('Escape'); await page.waitForFunction(() => window.__office.player.hasMouse);
+  await useLead('project-0-department-0');
+  assert.match(await page.locator('.lead-talk h2').innerText(), /Marketing lead/);
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => window.__office.player.hasMouse);
   await projectFloor();
-  assert.equal((await cubbyView()).body, true);
-  assert.equal((await cubbyView()).cards.length, 0);
+  await useLead('project-0-ceo', true);
+  assert.match(await page.locator('.talk-log').innerText(), /same conversation from Plimbo/);
+  await close();
   await shot('02-project-lead-remains');
   needsYou = true; await enter();
   assert.equal((await leadView()).bodies[0].hand, true);
-  where = 'pitch'; await enter();
-  assert.equal((await leadView()).cards.length, 0, 'old location metadata creates no away cards');
+  assert.equal((await leadView()).cards.length, 0);
   assert.equal((await leadView()).bodies.length, 4);
   await shot('03-leads-stay-at-hq');
-  await account('manager'); await enter(false); await useLead('project-0-ceo'); await page.waitForSelector('.cubby-chat.watching');
-  assert.equal(await page.locator('.cubby-chat textarea:visible').count(), 1);
-  assert.match(await page.locator('.cb-note.watch').innerText(), /Goes to Jonathan first. Nova only sees it if Jonathan passes it on./);
-  assert.match(await page.locator('.cb-log').innerText(), /same conversation/);
-  await page.locator('.cubby-chat textarea').fill('Could you check the next project milestone?');
+  await account('manager'); await enter(false); await useLead('project-0-ceo'); await page.waitForSelector('.lead-talk');
+  assert.equal(await page.locator('.lead-talk textarea:visible').count(), 1);
+  assert.match(await page.locator('.talk-note').innerText(), /Held for the owner.*Pass on/);
+  assert.equal(await page.locator('.talk-log').isVisible(), false);
+  await page.locator('.lead-talk textarea').fill('Could you check the next project milestone?');
   await shot('10-manager-compose');
-  await page.locator('.cubby-chat button[type=submit]').click(); await page.waitForTimeout(150);
+  await page.locator('.lead-talk button[type=submit]').click(); await page.waitForTimeout(150);
   const composed = sent.filter(m => m.t === 'hq.message').at(-1);
   assert.equal(composed.lead, 'project-0-ceo'); assert.equal(composed.text, 'Could you check the next project milestone?');
-  assert.equal(sent.filter(m => m.t === 'cubbies.chat').length, 0, 'manager compose does not send cubby chat');
+  assert.equal(sent.filter(m => m.t === 'hq.talk').length, 0, 'manager compose uses the held-message path');
   held.push({ id: 'held-one', manager: 'Ivanh', lead: composed.lead, text: composed.text, at: Date.now(), state: 'waiting' });
-  push(page, { t: 'hq', view: hq(false) });
-  await page.waitForFunction(() => document.querySelector('.hq-messages')?.textContent.includes('waiting'));
+  push(page, { t: 'hq', view: hq(false) }); linked(false);
+  await page.waitForFunction(() => document.querySelector('.talk-held')?.textContent.includes('waiting'));
   assert.equal(await page.getByRole('button', { name: 'Pass on', exact: true }).count(), 0);
   await close(); await account('owner'); await enter();
   assert.ok((await leadView()).bodies[0].lines.some(t => t.includes('1 message from Ivanh')));
@@ -210,29 +195,27 @@ try {
   await page.getByRole('button', { name: 'Pass on', exact: true }).click(); await page.waitForTimeout(150);
   const passed = sent.filter(m => m.t === 'hq.pass').at(-1);
   assert.deepEqual(passed, { t: 'hq.pass', id: 'held-one' });
-  held[0].state = 'passed'; deliveredLines.push({ id: passed.id, role: 'user', text: labelled(held[0]), at: Date.now() });
-  push(page, { t: 'hq', view: hq(true) });
-  await page.waitForFunction(() => document.querySelector('.cb-line.user b')?.textContent === 'Ivanh');
-  assert.equal(await page.locator('.cb-line.user b').innerText(), 'Ivanh');
+  held[0].state = 'passed'; delivered.push({ id: passed.id, role: 'user', from: 'Ivanh', text: held[0].text, at: Date.now(), state: 'replied' });
+  push(page, { t: 'hq', view: hq(true) }); linked(true);
+  await page.waitForFunction(() => document.querySelector('.talk-line.user b')?.textContent === 'Ivanh');
+  assert.equal(await page.locator('.talk-line.user b').innerText(), 'Ivanh');
   await shot('12-passed-on-thread');
   await close(); await account('manager'); await enter(false); await useLead('project-0-ceo');
-  assert.match(await page.locator('.hq-messages').innerText(), /passed on/);
-  await page.locator('.cubby-chat textarea').fill('A second idea to decline.');
-  await page.locator('.cubby-chat button[type=submit]').click(); await page.waitForTimeout(150);
+  assert.match(await page.locator('.talk-held').innerText(), /passed on/);
+  await page.locator('.lead-talk textarea').fill('A second idea to decline.');
+  await page.locator('.lead-talk button[type=submit]').click(); await page.waitForTimeout(150);
   held.push({ id: 'held-two', manager: 'Ivanh', lead: composed.lead, text: sent.filter(m => m.t === 'hq.message').at(-1).text, at: Date.now(), state: 'waiting' });
   await close(); await account('owner'); await enter(); await useLead('project-0-ceo');
   await page.getByRole('button', { name: 'Decline', exact: true }).click(); await page.waitForTimeout(150);
   assert.equal(sent.filter(m => m.t === 'hq.decline').at(-1).id, 'held-two'); held[1].state = 'declined';
   await close(); await account('manager'); await enter(false); await useLead('project-0-ceo');
-  assert.match(await page.locator('.hq-messages').innerText(), /declined/);
+  assert.match(await page.locator('.talk-held').innerText(), /declined/);
   await close();
-  await projectFloor(true, false);
-  assert.equal((await cubbyView()).interior, false);
-  assert.equal((await cubbyView()).cards.length, 0);
-  await account('owner'); where = 'hq'; needsYou = false; await enter(); assert.equal((await leadView()).cards.length, 0);
-  await projectFloor(false); assert.equal((await cubbyView()).body, true); assert.equal((await cubbyView()).cards.length, 0);
+  await projectFloor(false);
+  assert.equal(await page.evaluate(() => !!window.__office.scene.getObjectByName('project-body-project-0-ceo').userData.interact), false);
+  await account('owner'); needsYou = false; await enter();
   await page.emulateMedia({ reducedMotion: 'reduce' }); await enter(); assert.equal((await leadView()).bodies.length, 4);
-  assert.deepEqual(errors, []); assert.equal(sent.filter(m => m.t === 'cubbies.chat').length, 0);
+  assert.deepEqual(errors, []); assert.equal(sent.filter(m => m.t === 'hq.talk').length, 0);
   writeFileSync(`${out}/report.json`, JSON.stringify({ evidence, errors, passed: sent.filter(m => m.t === 'hq.pass'), screenshots: out }, null, 2));
   console.log(`HQ leads UI checks passed. Screenshots: ${out}`);
 } finally { await browser.close(); await server.close(); }

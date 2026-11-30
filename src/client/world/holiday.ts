@@ -452,7 +452,6 @@ export class Holiday {
     }
 
     this.street.halloween.add(lawn);
-    office.exteriorClearance.add(lawn);
     const graves = new THREE.Group();
     const rip: THREE.Mesh[] = [];
     for (const [x, z, kind] of GRAVES) {
@@ -471,7 +470,6 @@ export class Holiday {
     }
     const graveyard = new THREE.Group();
     graveyard.add(mergeByMaterial(graves), ...rip);
-    office.exteriorClearance.add(graveyard, this.colliders.halloween);
     this.street.halloween.add(graveyard);
 
     const web = webTexture();
@@ -572,8 +570,7 @@ export class Holiday {
       s.rotation.y = rotY;
       const collider = { minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55, bottom: G, top: G + 2.5 };
       this.colliders.christmas.push(collider);
-      if (office.exteriorClearance.add(s, [collider])) this.street.christmas.add(s);
-      else men.add(s);
+      men.add(s);
     }
     this.street.christmas.add(mergeByMaterial(men));
     // Every collider here is down on the street.

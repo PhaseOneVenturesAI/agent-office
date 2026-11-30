@@ -1,11 +1,11 @@
-import { disposeTree } from '../cubbies/props';
+import { disposeTree } from '../../world/office/display-props';
 import { route } from '../../../shared/nav';
 import * as THREE from 'three';
 import type { Ctx } from '../../core/context';
 import type { HQLead } from '../../../shared/protocol/hq';
 import { ELEVATOR, ELEVATOR_FRONT } from '../../../shared/layout';
 import { store } from '../../state';
-import { PersonalPerson } from '../cubbies/personal-agents/person';
+import { PersonalPerson } from '../../world/personal-agents/person';
 import { personalRole } from '../../../shared/personal-agents/appearance';
 import { LeadSignals, raiseLeadHand } from '../hq/lead-signals';
 /** A presentation of the registered identity, never a new lead/session. */
