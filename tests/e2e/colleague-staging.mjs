@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { accounts, linkFixture, manager, owner, root, stage, startOffice, teammate } from './colleague-fixtures.mjs';
 import { admitOwner, connect, floorBoundary, hqChatBoundary, leadBoundary, migrated, migrationMode,
   queueBoundary, retiredMessages, studioLinkBoundary } from './colleague-protocol.mjs';
-import { boardsAndWorker, chatBetween, colleague, desktopPitch, floorChecks, launchBrowser, phoneChecks,
+import { boardsAndWorker, chatBetween, colleague, desktopPitch, floorChecks, hqShortcuts, launchBrowser, phoneChecks,
   queueAdd, queueRemove, screenShare, voiceBetween, westWall } from './colleague-browser.mjs';
 
 const label = process.env.COLLEAGUE_E2E_LABEL || '';
@@ -125,7 +125,8 @@ async function run() {
     }
 
     for (const [key, client] of desktops) {
-      await check(key, '3D pitch and HQ visibility', () => desktopPitch(client, shot));
+      const pitch = await check(key, '3D pitch and HQ visibility', () => desktopPitch(client, shot));
+      if (client.account.manager && pitch.ok) await check(key, '3D HQ hides project work shortcuts', () => hqShortcuts(client));
       await check(key, '3D browser console and network isolation', () => {
         assert.deepEqual(client.errors, []);
         assert.deepEqual(client.blocked, []);

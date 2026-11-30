@@ -59,7 +59,8 @@ export async function floorBoundary(socket, studio) {
   assert.equal(welcome.drafts.canStart, false);
   assert.equal(welcome.drafts.studio, false);
   await denial(socket, { t: 'floor.go', floor: studio.id }, /No such floor/);
-  if (!account.manager) await denial(socket, { t: 'floor.go', floor: 'hq' }, /No such floor/);
+  if (account.manager) await denial(socket, { t: 'queue.add', prompt: 'Fixture task on HQ' }, /HQ work runs on the owner/);
+  else await denial(socket, { t: 'floor.go', floor: 'hq' }, /No such floor/);
   return { publicFloors: repositories.length, hq: account.manager, studio: false };
 }
 

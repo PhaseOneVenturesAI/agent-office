@@ -84,14 +84,20 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
   }
 }
 
-export async function menu(page, name) {
+async function openMenu(page) {
   await page.bringToFront();
   const toggle = page.getByRole('button', { name: 'Menu', exact: true });
   if (await toggle.getAttribute('aria-expanded') !== 'true') {
     if (await page.evaluate(() => window.__office.player.hasMouse)) await page.keyboard.press('Tab');
     else await toggle.click();
   }
-  await page.getByRole('menuitem', { name }).click();
+  const panel = page.getByRole('menu', { name: 'Menu', exact: true });
+  await panel.waitFor();
+  return panel;
+}
+
+export async function menu(page, name) {
+  await (await openMenu(page)).getByRole('menuitem', { name }).click();
 }
 
 async function close(page, dialog, key = false) {
@@ -333,6 +339,16 @@ export async function desktopPitch({ page, account }, shot) {
   return { readOnly: true, savedVerdict: 'Approved', hqOwnerColor: state.hq.ownerColor, helpers: state.hq.projects[0].workers.map(w => w.title) };
 }
 
+export async function hqShortcuts({ page }) {
+  const panel = await openMenu(page);
+  try {
+    assert.equal(await panel.getByRole('menuitem', { name: /Issues|Pull requests|Task queue|Meeting room/ }).count(), 0);
+  } finally {
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+  }
+}
+
 export async function phoneChecks(client, shot, check) {
   const { page, account } = client;
   const floor = page.getByRole('combobox', { name: 'Floor', exact: true });
@@ -373,7 +389,15 @@ export async function phoneChecks(client, shot, check) {
   await check('Phone pitch copy identifies whose decision is pending', async () => {
     const list = page.locator('.pitch-list');
     const waiting = list.locator('li').filter({ hasText: blankPiece });
-    assert.doesNotMatch(await waiting.innerText(), /Awaiting your verdict/);
-    assert.doesNotMatch(await page.locator('.pitch-flow').innerText(), /Waiting for your answer/);
+    assert.match(await waiting.innerText(), /Awaiting the owner’s verdict · Read-only/);
+    assert.match(await page.locator('.pitch-flow').innerText(), /Waiting for the owner’s answer/);
+    assert.equal(await list.getByRole('button', { name: /Approve|Change|Drop/ }).count(), 0);
+  });
+  await check('Phone HQ hides project work shortcuts and a project floor restores them', async () => {
+    const work = page.locator('#btn-issues, #btn-pulls, #btn-queue, #btn-new');
+    assert.deepEqual(await work.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [0, 0, 0, 0]);
+    await floor.selectOption('plimbo');
+    await page.locator('#btn-new').waitFor();
+    assert.deepEqual(await work.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [1, 1, 1, 1]);
   });
 }
