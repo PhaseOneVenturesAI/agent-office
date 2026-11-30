@@ -97,6 +97,8 @@ The HQ owner, signed in through Cloudflare Access, can press **New project** in 
 
 Give the project a name (up to 60 characters). The admitted Mac link derives a safe folder name, exclusively creates `~/Documents/GitHub/<Folder>`, runs `git init -b main`, and creates `.agent-office/`. If AgentHarness has `newProjectTransport: "t3"`, its `new-project` command registers the project as a draft and starts a T3 lead. The paired Mac link queues Studio instructions on that thread and uses the same thread for chat. With app transport, the link starts a headless Claude subscription session and resumes it for subsequent messages. Both transports get the same Studio instructions for keeping the draft board and screen versions current.
 
+If AgentHarness could not register the T3 lead, check the project folder and its T3 thread on the Mac before retrying. An unsuccessful command can leave a folder or thread behind.
+
 `AGENT_OFFICE_PROJECT_STARTERS`, `AGENT_OFFICE_KICKOFF_REMOTE` and `AGENT_OFFICE_KICKOFF_ORG` are ignored with a startup notice. The VPS never creates a draft git checkout or commits one. Old `drafts/<id>` folders are logged for admin cleanup and left untouched; old floors use separate presentation metadata.
 
 Only the owner sees the private Studio floor and its screen images. The VPS stores the floor identity and room metadata. Walk up to the Studio lead or table and press **E** to chat. The Mac publishes cleaned `.agent-office/draft.json` boards every three seconds while a draft exists (otherwise the normal fifteen-second interval). The link reads referenced images under `.agent-office/design/` and cleans them for the owner’s board. Active T3 helpers attached to the project and Mac workers marked as designers uncover up to two desk pods.
