@@ -114,8 +114,7 @@ export function installVoice(ctx: Ctx, deps: VoiceDeps) {
     const who = store.peers.get(id)?.name ?? 'someone';
     toast(`🎙️ Can't connect voice with ${who}: a network between you blocks direct calls. The office needs a TURN server (see self-hosting docs).`, 'warn');
   });
-  ctx.messages.on('peer.join', () => voice.syncPeers());
-  ctx.messages.on('peer.leave', () => voice.syncPeers());
+  store.on('peers', () => voice.syncPeers());
   ctx.messages.on('rtc', (msg) => void voice.handleSignal(msg.from, msg.data as never));
 
   return { toggleVoice, toggleShare, currentShares, refreshShares, watchShare };
