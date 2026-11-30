@@ -154,6 +154,14 @@ try {
   await phone.locator('.pitch-cost').nth(1).getByRole('button',{name:'Decline',exact:true}).click();await phone.waitForTimeout(300);assert.equal(links.at(-1).text,'Jonathan declines cost two');
   const manager=await browser.newPage({viewport:{width:1280,height:800}});await setup(manager,'manager');await openTable(manager);
   assert.equal(await manager.locator('.pitch-flow button:not([disabled])').count(),0);await shot(manager,'08-manager-desktop');
+  await manager.getByText('Waiting for the owner’s answer on the lead’s T3 question card.',{exact:true}).waitFor();
+  const managerPhone=await browser.newPage({viewport:{width:400,height:844}});await setup(managerPhone,'manager',true);
+  const readOnlyPiece=managerPhone.locator('.pitch-list li').filter({hasText:'Launch deck'});
+  await readOnlyPiece.getByText('Awaiting the owner’s verdict · Read-only',{exact:true}).waitFor();
+  assert.equal(await readOnlyPiece.getByRole('button',{name:/Approve|Change|Drop/}).count(),0);
+  await readOnlyPiece.getByRole('button',{name:'Open / large view'}).click();
+  await managerPhone.getByRole('dialog',{name:'Pitch review'}).getByText('Awaiting the owner’s verdict · Read-only',{exact:true}).waitFor();
+  await shot(managerPhone,'13-manager-read-only-phone');
   assert.deepEqual(errors,[]);
   writeFileSync(`${out}/pitch-room-results.json`,JSON.stringify({checks:'department picker, same-identity walk-in, chat round trip, brief board, three glass directions, Pick, live helpers and glow, budget and server refusal, once-ready alert, Go there, dimming and spotlight, versioned site fallback, verdict, reduced motion, phone list, manager read-only',links:links.map(f=>({target:f.target,text:f.text})),warnings,errors,blocked:'Live site iframe: existing TV has no sandbox or general site allow-list policy.'},null,2));
   console.log(`Pitch room UI passed; screenshots in ${out}`);

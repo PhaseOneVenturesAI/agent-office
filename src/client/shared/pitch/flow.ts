@@ -56,7 +56,8 @@ export function pitchPanel(net: Net, initial?: string) {
         h('p', {}, `Spent $${spend!.spent.toFixed(2)} · Reserved $${spend!.reserved.toFixed(2)} · Remaining $${spend!.remaining.toFixed(2)}`)) : null,
       p ? h('section', { 'aria-label': 'Costs' }, ...(p.costs ?? []).map(c => h('article.pitch-cost', { 'data-pitch-card': `cost-${c.id}` }, h('h3', {}, `${c.tool}: ${c.what}`),
         h('p', {}, `$${c.estimate.toFixed(2)} · ${costLabel(c)} · Remaining $${spend!.remaining.toFixed(2)}`),
-        c.status === 'ok' && c.confirmation === 't3' ? h('small', {}, 'Waiting for your answer on the lead’s T3 question card.') : null,
+        c.status === 'ok' && c.confirmation === 't3'
+          ? h('small', {}, `Waiting for ${mine && !v?.readOnly ? 'your' : 'the owner’s'} answer on the lead’s T3 question card.`) : null,
         c.status === 'asked' ? h('div', {},
           h('button.btn', { disabled: !mine || !!v?.readOnly || !p.budget || c.estimate > spend!.remaining, onclick: () => act('ok', c.id) }, 'OK'),
           h('button.btn', { disabled: !mine || !!v?.readOnly, onclick: () => act('decline', c.id) }, 'Decline'),

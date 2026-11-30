@@ -1,8 +1,12 @@
 import './style.css';
-import { pitchImageUrl, type PitchClientMsg, type Verdict } from '../../../shared/protocol/pitch';
+import { pitchImageUrl, type PitchClientMsg, type PitchStamp, type Verdict } from '../../../shared/protocol/pitch';
 import { store } from '../../state';
 import { h, openModal } from '../../ui/dom';
 export const verdictLabel = (v: Verdict) => ({ approve: 'Approved', change: 'Change requested', drop: 'Dropped' })[v];
+export function pitchStampLabel(stamp: PitchStamp | undefined, readOnly = false): string {
+  if (!stamp) return readOnly ? 'Awaiting the owner’s verdict · Read-only' : 'Awaiting your verdict';
+  return `${verdictLabel(stamp.verdict)}${stamp.note ? ` — ${stamp.note}` : ''}`;
+}
 export interface ReviewDeps {
   send(m: PitchClientMsg): void;
   slide?(id: string, index: number): void;
@@ -26,7 +30,7 @@ export function openPitchPiece(deps: ReviewDeps, pieceId: string, initial = 0, a
     if (!p) { modal.close(); return; }
     title.textContent = p.title;
     notes.textContent = p.notes.join('\n');
-    stamp.textContent = p.stamp ? `${verdictLabel(p.stamp.verdict)}${p.stamp.note ? ` — ${p.stamp.note}` : ''}` : view.readOnly ? 'Awaiting the owner’s verdict · Read-only' : 'Awaiting your verdict';
+    stamp.textContent = pitchStampLabel(p.stamp, view.readOnly);
     if (pending && store.pitch?.notice?.requestId === pending) status.textContent = store.pitch.notice.text;
     if (pending && p.stamp?.requestId === pending) { pending = ''; status.textContent = 'Saved on your computer.'; clearTimeout(timer); }
     const images = p.images.length ? p.images : p.image ? [p.image] : [];

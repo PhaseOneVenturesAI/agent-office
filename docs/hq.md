@@ -248,4 +248,6 @@ The local reader and snapshot/browser boundaries cap directions at three, costs 
 
 A `ready` publication sends the owner one “Pitch ready: <project> <department>” alert per pitch version, retained across server restarts. **Go there** enters the HQ pitch room and selects that project. The room dims and the spotlight follows the registered lead through the existing gallery pieces. Managers inspect the HQ pitch read-only; coworkers receive none of this private publication. Start, Pick, OK, Decline and verdicts require the owner account on the server.
 
+In the manager’s `/lite` pitch list, **Open / large view** opens the piece and shows its saved verdict or who still needs to decide. Read-only cost cards show **Asked in T3** and identify the owner as the person who can answer.
+
 **Live site frame.** On desktop, the home-page piece plays live on the wall screen through the TV's CSS3D technique, in a sandboxed iframe (`allow-scripts allow-same-origin allow-forms`: no top navigation, popups, downloads or device access, and no referrer). Only `https` URLs without credentials play. The published screenshot stays on the wall until the page loads, and remains if the site refuses to be framed. On phones and with reduced motion, the wall keeps the screenshot and the review keeps **Open site**.
