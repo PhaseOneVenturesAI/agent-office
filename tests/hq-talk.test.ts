@@ -110,8 +110,38 @@ test('simultaneous leads correlate by UUID; no reply timeout frees only the wait
   assert.equal(relay.view('owner', 'design', 'owner')?.at(-1)?.text, 'Design answer');
   now += PENDING_MS; relay.sweep();
   assert.equal(relay.view('owner', 'main', 'owner')?.at(-1)?.state, 'failed');
+  assert.equal(a.error, 'No reply arrived. Check the lead on your Mac');
   assert.equal(relay.accept('node', 'owner', { t: 'lead.reply', id: a.id, text: 'Late answer' }), false);
   assert.equal(relay.submit('owner', lead, 'Try again', 'Jonathan').state, 'queued');
+});
+
+test('timeout uses the admitted Mac snapshot transport before a delivery frame arrives', t => {
+  const f = fixture(t), owner = f.client('owner');
+  f.admit();
+  const at = Date.now();
+  const t3 = { status: 'idle', updatedAt: at, transport: 't3' };
+  const app = { ...t3, transport: 'app' };
+  f.ws.frame({ t: 'hq.snapshot', computerId: 'mac', observedAt: at, cofounder: t3, projects: [{
+    project: { name: 'Project', hasMainLead: true, leadStatus: t3, departmentLeads: [{ department: 'Design', title: 'Designer', leadStatus: app }] }, agents: [],
+  }] });
+  const leads = talkView(f.ctx, owner)!.leads;
+  for (const [id, expected] of [
+    ['project:Project:ceo', 'T3'],
+    [leads.find(l => l.departmentIndex === 0)!.id, 'the Claude app'],
+    ['cofounder', 'T3'],
+  ]) {
+    const line = sendTalk(f.ctx, owner, id, 'Waiting for delivery');
+    assert.equal(line.path, undefined);
+    assert.equal(line.transport, expected === 'T3' ? 't3' : 'app');
+  }
+  // A standalone relay with the same projected leads lets the timeout use a deterministic clock.
+  let now = at;
+  const relay = new HQTalk(f.dir + '/timeout', id => id === 'owner', () => 'node', () => true, () => {}, () => now);
+  const t3Line = relay.submit('owner', leads.find(l => l.id === 'cofounder')!, 'Waiting', 'Jonathan');
+  const appLine = relay.submit('owner', leads.find(l => l.departmentIndex === 0)!, 'Waiting', 'Jonathan');
+  now += PENDING_MS; relay.sweep();
+  assert.equal(t3Line.error, 'No reply arrived. Check the lead in T3');
+  assert.equal(appLine.error, 'No reply arrived. Check the lead in the Claude app');
 });
 
 test('project coworkers and visiting managers are watch-only; HQ managers retain held messages', t => {

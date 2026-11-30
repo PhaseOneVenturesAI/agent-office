@@ -24,7 +24,7 @@ const { tsImport } = await import('tsx/esm/api');
 const { projectLeads } = await tsImport('../src/server/hq/leads.ts', import.meta.url);
 const { liveProjects } = await tsImport('../src/server/hq/live.ts', import.meta.url);
 const { publicProjects } = await tsImport('../src/shared/protocol/hq.ts', import.meta.url);
-const macSnapshot = { projects: projects.map((p, i) => ({ project: { ...p, lead: `private-lead-${i}`, leadStatus: { status: ['busy', 'idle', 'off', 'busy'][i], updatedAt: Date.now() } }, agents: [{ id: `harness:${100 + i}`, role: 'builder', tool: 'codex', task: `Build ${p.name}`, branch: 'feature', status: 'working', lead: `private-lead-${i}` }] })) };
+const macSnapshot = { projects: projects.map((p, i) => ({ project: { ...p, lead: `private-lead-${i}`, leadStatus: { status: ['busy', 'idle', 'off', 'busy'][i], updatedAt: Date.now(), ...(i === 0 ? { transport: 't3' } : {}) } }, agents: [{ id: `harness:${100 + i}`, role: 'builder', tool: 'codex', task: `Build ${p.name}`, branch: 'feature', status: 'working', lead: `private-lead-${i}` }] })) };
 const sources = macSnapshot.projects.map(row => ({ mac: true, floorId: '', projects: [row.project], agents: row.agents, computerName: 'Mac mini', observedAt: Date.now() }));
 let held = [];
 const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine,
@@ -36,6 +36,7 @@ const data = mkdtempSync(`${root}/.paradev/talk-ui-`);
 const linkFrames = [];
 const relay = new HQTalk(data, id => id === 'owner', () => 'mac-node', (_, frame) => {
   linkFrames.push(frame);
+  if (frame.text === 'T3 input check' || frame.text === 'T3 failure check') return true;
   setTimeout(() => relay.accept('mac-node', 'owner', { t: 'lead.state', id: frame.id, state: 'working', path: 'inbox' }), 40);
   setTimeout(() => relay.accept('mac-node', 'owner', { t: 'lead.reply', id: frame.id, text: `Reply from ${'cofounder' in frame.target ? 'Cofounder' : frame.target.department === undefined ? frame.target.project + ' main lead' : frame.target.project + ' department lead'}: I received your message.` }), 150);
   return true;
@@ -158,6 +159,18 @@ try {
   await open('cofounder'); assert.match(await page.locator('.lead-talk').innerText(), /Chief of staff · status unknown/);
   await chat('Which project needs my attention?'); await shot('03-cofounder'); await close();
   assert.deepEqual(linkFrames.map(f => f.target), [{ project: 'Plimbo' }, { project: 'Plimbo', department: 0 }, { cofounder: true }]);
+  await open(main);
+  const t3Lead = hq(true).leads.find(l => l.id === main);
+  const needs = relay.submit('owner', t3Lead, 'T3 input check', 'Jonathan');
+  relay.accept('mac-node', 'owner', { t: 'lead.state', id: needs.id, state: 'working', path: 't3', error: 'Needs your answer in T3' });
+  await page.getByText(/Needs your answer in T3/).waitFor();
+  await shot('08-t3-needs-input');
+  relay.accept('mac-node', 'owner', { t: 'lead.reply', id: needs.id, text: 'Input received' });
+  const failed = relay.submit('owner', t3Lead, 'T3 failure check', 'Jonathan');
+  relay.accept('mac-node', 'owner', { t: 'lead.state', id: failed.id, state: 'failed', error: 'Could not deliver' });
+  await page.getByText('Check the lead in T3', { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('.talk-log').innerText(), /Claude app/);
+  await shot('09-t3-failed'); await close();
   await page.evaluate(() => { const s = window.__office.store; s.floor = 'normal'; s.project.name = 'Plimbo'; s.emit('floor'); });
   publish();
   await page.waitForFunction(() => window.__office.scene.getObjectByName('project-body-project:Plimbo:ceo'));
@@ -165,7 +178,7 @@ try {
   await stand(-5, 12, -5, 9, .02); await open(main);
   assert.match(await page.locator('.talk-log').innerText(), /Can you check our next milestone/);
   await chat('Hello from the project floor');
-  await page.waitForFunction(() => document.querySelectorAll('.talk-log .assistant').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.talk-log .assistant').length === 3);
   await shot('04-project-floor-lead'); await close();
   // Coworkers see figures/status on Plimbo, with no interaction target, hint or chat.
   await account('outsider');

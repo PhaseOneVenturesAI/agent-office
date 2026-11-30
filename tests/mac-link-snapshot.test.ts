@@ -63,9 +63,9 @@ test('snapshot excludes hidden/archived/remote-only projects including workers a
   assert.equal(frame.projects.length, 1); const row = frame.projects[0];
   assert.equal(row.project.name, 'Live'); assert.equal(row.agents.length, 1); assert.equal(row.agents[0].task, 'Live-work');
   assert.deepEqual(row.project.needs?.items, ['Live-needs']);
-  assert.deepEqual(row.project.leadStatus, { status: 'busy', updatedAt: now });
-  assert.deepEqual(row.project.departmentLeads[0].leadStatus, { status: 'idle', updatedAt: now });
-  assert.deepEqual(frame.cofounder, { status: 'busy', updatedAt: now });
+  assert.deepEqual(row.project.leadStatus, { status: 'busy', updatedAt: now, transport: 'app' });
+  assert.deepEqual(row.project.departmentLeads[0].leadStatus, { status: 'idle', updatedAt: now, transport: 'app' });
+  assert.deepEqual(frame.cofounder, { status: 'busy', updatedAt: now, transport: 'app' });
   assert.equal(row.draft?.ideas[0].title, 'Idea'); assert.deepEqual(row.draft?.decisions, ['Decision']);
   assert.ok(queried.every(p => p === projects.Live.path));
   assert.doesNotMatch(JSON.stringify(frame), /Hidden|Archived|Remote|FORBIDDEN|cwd|pid|socketPath|PRIVATE NAME|Live-app|design-app|bridgeSessionId/);

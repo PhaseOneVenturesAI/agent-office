@@ -53,14 +53,15 @@ export async function macSnapshot(config: MacConfig, deps: { run?: Run; isAlive?
   const entries = macEntries(registry);
   const requests = requestStatuses(config.home);
   let appStatus: ReturnType<typeof sessionStatuses> | undefined;
-  const status = (ids: unknown[]) => (appStatus ??= sessionStatuses(config.home, deps.isAlive))(ids);
+  const status = (ids: unknown[]) => ({ ...(appStatus ??= sessionStatuses(config.home, deps.isAlive))(ids), transport: 'app' as const });
   // Cofounder owns no project; use its explicitly selected local transport.
   const cofounder = (registry as { cofounder?: Record<string, unknown> })?.cofounder;
   const ids = entries.filter(e => e.transport === 't3').flatMap(e => [e.t3ThreadId, ...e.departments.map(d => d.t3ThreadId)]);
   if (cofounder?.transport === 't3') ids.push(t3Id(cofounder.t3ThreadId));
   const threads = await (deps.t3 ?? snapshotThreads)(config.home, ids.filter((id): id is string => !!id));
   const thread = (id?: string) => threads?.find(t => t.threadId === id);
-  if (cofounder && typeof cofounder === 'object') frame.cofounder = cofounder.transport === 't3' ? threadStatus(thread(t3Id(cofounder.t3ThreadId))) : status([cofounder.leadSessionId, cofounder.leadAppSession]);
+  const t3Status = (id?: string) => ({ ...threadStatus(thread(id)), transport: 't3' as const });
+  if (cofounder && typeof cofounder === 'object') frame.cofounder = cofounder.transport === 't3' ? t3Status(t3Id(cofounder.t3ThreadId)) : status([cofounder.leadSessionId, cofounder.leadAppSession]);
   const needs = readNeeds(path.join(config.home, 'Library/Application Support/AgentHarness/needs.json'));
   const seen = new Set<string>();
   const deadline = Date.now() + 8000; let calls = 0;
@@ -76,7 +77,7 @@ export async function macSnapshot(config: MacConfig, deps: { run?: Run; isAlive?
     try { agents = presence(scope.roots, runsDir(config.home), deps.isAlive); } catch { /* next observation retries */ }
     const workers = agents.map(a => a.agent).filter(a => !seen.has(a.id)).slice(0, 64 - seen.size);
     workers.forEach(a => seen.add(a.id));
-    const project = { ...entry.project, requestStatus: requests.find(r => r.project === entry.project.name)?.status, leadStatus: entry.transport === 't3' ? threadStatus(thread(entry.t3ThreadId)) : headlessIdle(config.home, entry.path, entry.sessions, status(entry.sessions)), departmentLeads: entry.project.departmentLeads.map((d, i) => ({ ...d, leadStatus: entry.transport === 't3' ? threadStatus(thread(entry.departments[i]?.t3ThreadId)) : status(entry.departments[i]?.ids ?? []) })), needs: threadNeeds(entry.transport === 't3' ? [thread(entry.t3ThreadId), ...entry.departments.map(d => thread(d.t3ThreadId))] : [], needsFor(needs, entry.path, scope.roots)) };
+    const project = { ...entry.project, requestStatus: requests.find(r => r.project === entry.project.name)?.status, leadStatus: entry.transport === 't3' ? t3Status(entry.t3ThreadId) : headlessIdle(config.home, entry.path, entry.sessions, status(entry.sessions)), departmentLeads: entry.project.departmentLeads.map((d, i) => ({ ...d, leadStatus: entry.transport === 't3' ? t3Status(entry.departments[i]?.t3ThreadId) : status(entry.departments[i]?.ids ?? []) })), needs: threadNeeds(entry.transport === 't3' ? [thread(entry.t3ThreadId), ...entry.departments.map(d => thread(d.t3ThreadId))] : [], needsFor(needs, entry.path, scope.roots)) };
     let pitch;
     try { const local = localPitch(entry.path); pitch = local.pitch; deps.images?.set(frame.projects.length, local.images); } catch { /* no published pitch */ }
     let draft;

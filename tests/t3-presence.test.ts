@@ -12,22 +12,41 @@ import { resolveTarget } from '../src/server/link/targets.js';
 import { activityTarget } from '../src/server/link/live-targets.js';
 import { rememberRoots } from '../src/server/link/t3/activity.js';
 
-test('T3 running, idle, needs-input and unreadable map correctly; child helper names and ids are cleaned', () => {
-  assert.equal(threadStatus(thread({ status: 'running', settled: false })).status, 'busy');
-  assert.equal(threadStatus(thread()).status, 'idle');
-  assert.equal(threadStatus(thread({ pendingRequestCount: 1 })).status, 'busy');
+test('T3 thread statuses map to presence with pending input taking priority', () => {
+  for (const status of ['preparing', 'queued', 'starting', 'running', 'working', 'paused']) {
+    assert.equal(threadStatus(thread({ status, settled: false })).status, 'busy', status);
+  }
+  for (const status of ['idle', 'waiting', 'completed', 'interrupted', 'failed', 'cancelled', 'rolled_back']) {
+    assert.equal(threadStatus(thread({ status, settled: false })).status, 'idle', status);
+  }
+  assert.equal(threadStatus(thread({ status: 'waiting', settled: false, pendingRequestCount: 1 })).status, 'busy');
+  assert.equal(threadStatus(thread({ status: 'mystery', settled: false })).status, 'unknown');
   assert.equal(threadStatus(undefined).status, 'unknown');
-  const helpers = threadHelpers([thread({ threadId: 'child', parentThreadId: 'lead-1', relationshipToParent: 'fork', title: 'Read /private/secrets report' }), thread({ threadId: 'other' })], 'lead-1');
-  assert.deepEqual(helpers.map(h => [h.title, h.kind]), [['Read report', 'subagent']]);
-  assert.match(helpers[0].id, /^[a-f0-9]{32}$/);
   assert.deepEqual(threadNeeds([thread({ pendingRequestCount: 2 })])?.items, ['Needs your answer in T3']);
 });
+test('only active children of the lead appear as helpers, with cleaned titles and opaque ids', () => {
+  const child = (patch: Parameters<typeof thread>[0]) => thread({ parentThreadId: 'lead-1', relationshipToParent: 'fork', settled: false, ...patch });
+  const helpers = threadHelpers([
+    child({ threadId: 'active', status: 'starting', title: 'Read /private/secrets report' }),
+    child({ threadId: 'input', relationshipToParent: 'subagent', status: 'waiting', pendingRequestCount: 1, title: 'Review' }),
+    child({ threadId: 'waiting', status: 'waiting' }),
+    child({ threadId: 'idle', status: 'idle' }),
+    child({ threadId: 'done', status: 'completed', pendingRequestCount: 1 }),
+    child({ threadId: 'archived', status: 'running', archived: true }),
+    child({ threadId: 'settled', status: 'running', settled: true }),
+    child({ threadId: 'other', status: 'running', parentThreadId: 'other-lead' }),
+  ], 'lead-1');
+  assert.deepEqual(helpers.map(h => [h.title, h.kind]), [['Read report', 'subagent'], ['Review', 'subagent']]);
+  assert.match(helpers[0].id, /^[a-f0-9]{32}$/);
+});
 test('T3 list pages and detail detects pending input; unreadable is unknown', async t => {
+  const child = thread({ threadId: 'child', parentThreadId: 'lead-1', relationshipToParent: 'subagent', status: 'waiting', settled: false, pendingRequestCount: undefined });
   const f = fixture(t), fake = await fakeT3(t, f.home, { tool: (name, args) => name === 't3_thread_list'
-    ? { threads: [thread({ threadId: args.cursor ? 'child' : 'lead-1' })], nextCursor: args.cursor ? null : 1 }
-    : { thread: thread({ pendingRequestCount: 1 }), items: [], hasMore: false, nextPosition: null } });
+    ? { threads: [args.cursor ? child : thread()], nextCursor: args.cursor ? null : 1 }
+    : { thread: thread({ ...(args.threadId === 'child' ? child : {}), pendingRequestCount: 1 }), items: [], hasMore: false, nextPosition: null } });
   const threads = await observeThreads(fake.client, ['lead-1']);
   assert.equal(threads?.length, 2); assert.equal(threads?.[0].pendingRequestCount, 1);
+  assert.equal(threadHelpers(threads!, 'lead-1').length, 1);
   fake.down(true); assert.equal(await observeThreads(fake.client, ['lead-1']), undefined);
 });
 test('positions survive link restart, read only newer messages, atomic private mapping has no prose', async t => {
@@ -48,7 +67,10 @@ test('T3 registry ids stay on Mac, snapshot uses T3, cwd and verified worktrees 
   assert.equal(resolveTarget(f.config, { cofounder: true }).t3ThreadId, 'cofounder-1');
   const snapshot = await macSnapshot(f.config, { run: async (_bin, args) => args[0] === 'rev-parse' ? f.project : `worktree ${f.project}\0worktree ${worktree}\0`, isAlive: () => { throw Error('must not read app sessions'); }, t3: async () => [thread({ pendingRequestCount: 1 })] });
   assert.equal(snapshot.projects[0].project.leadStatus?.status, 'busy');
+  assert.equal(snapshot.projects[0].project.leadStatus?.transport, 't3');
   assert.equal(snapshot.projects[0].project.departmentLeads[0].leadStatus?.status, 'unknown');
+  assert.equal(snapshot.projects[0].project.departmentLeads[0].leadStatus?.transport, 't3');
+  assert.equal(snapshot.cofounder?.transport, 't3');
   assert.equal(snapshot.projects[0].project.needs?.items[0], 'Needs your answer in T3');
   for (const id of ['lead-1', 'dept-1', 'cofounder-1', 'project-1', 'old-app']) assert.ok(!JSON.stringify(snapshot).includes(id));
   rememberRoots(f.home, f.project, [f.project, worktree]);
@@ -62,7 +84,7 @@ test('live T3 helpers reach the office, combine with hook tool lines, and clear 
   const { Clock } = await import('./support/link-talk.js');
   const f = fixture(t), frames: any[] = [], clock = new Clock();
   f.registry({ One: { path: f.project, transport: 't3', t3ThreadId: 'lead-1' } });
-  const live = new T3Live(f.config, frame => frames.push(frame), clock, async () => [thread(), thread({ threadId: 'child-1', parentThreadId: 'lead-1', relationshipToParent: 'subagent', title: 'Review' })]);
+  const live = new T3Live(f.config, frame => frames.push(frame), clock, async () => [thread(), thread({ threadId: 'child-1', parentThreadId: 'lead-1', relationshipToParent: 'subagent', title: 'Review', status: 'running', settled: false })]);
   t.after(() => live.close()); await live.poll();
   assert.equal(frames.at(-1).helpers[0].title, 'Review');
   live.activity({ t: 'hq.activity', target: { project: 'One' }, doing: 'reading README.md', helpers: [] });
@@ -70,12 +92,4 @@ test('live T3 helpers reach the office, combine with hook tool lines, and clear 
   assert.ok(!JSON.stringify(frames).includes('child-1'));
   f.registry({ One: { path: f.project } }); await live.poll();
   assert.deepEqual(frames.at(-1).helpers, []);
-});
-
-test('T3 0.1.13 reports a finished run as completed with settled false: that is idle, not unknown', async () => {
-  const { threadStatus } = await import('../src/server/link/t3/presence.js');
-  const base = { threadId: 'l', projectId: 'p', title: 'Lead', itemCount: 1, updatedAt: new Date().toISOString(), pendingRequestCount: 0 };
-  assert.equal(threadStatus({ ...base, status: 'completed', settled: false } as any).status, 'idle');
-  assert.equal(threadStatus({ ...base, status: 'running', settled: false } as any).status, 'busy');
-  assert.equal(threadStatus({ ...base, status: 'mystery', settled: false } as any).status, 'unknown');
 });

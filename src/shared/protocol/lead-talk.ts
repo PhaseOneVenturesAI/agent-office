@@ -13,9 +13,16 @@ export type TalkTarget = { cofounder: true } | { project: string; department?: n
 export interface LeadSend { t: 'lead.send'; id: string; target: TalkTarget; text: string; from: string; review?: LeadReview }
 
 export type LeadState = 'queued' | 'delivered' | 'working' | 'replied' | 'failed';
+export type LeadTransport = 'app' | 't3';
 /** Link → office. `path` says how it was delivered; `error` is a short owner-facing sentence. */
 export interface LeadStateFrame { t: 'lead.state'; id: string; state: Exclude<LeadState, 'replied'>; path?: 'inbox' | 'headless' | 't3'; error?: string }
 export interface LeadReply { t: 'lead.reply'; id: string; text: string }
+
+export function leadRecoveryHint(path?: LeadStateFrame['path'], transport?: LeadTransport) {
+  if (path === 't3' || !path && transport === 't3') return 'Check the lead in T3';
+  if (path || transport === 'app') return 'Check the lead in the Claude app';
+  return 'Check the lead on your Mac';
+}
 
 export const TALK_ID = /^[a-f0-9-]{36}$/;
 const clip = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim().slice(0, n) : '';

@@ -1,11 +1,12 @@
 import { cleanWorkerWork } from './live-work.js';
 import type { CubbyInfo, CubbyOwnerMessage } from './cubbies.js';
 import type { OwnerColor } from '../personal-agents/appearance.js';
-export interface LeadStatus { status: 'busy' | 'idle' | 'off' | 'unknown'; updatedAt: number }
+import type { LeadTransport } from './lead-talk.js';
+export interface LeadStatus { status: 'busy' | 'idle' | 'off' | 'unknown'; updatedAt: number; transport?: LeadTransport }
 export function cleanLeadStatus(raw: unknown): LeadStatus | undefined {
   const r = raw as LeadStatus | undefined;
   return r && ['busy', 'idle', 'off', 'unknown'].includes(r.status) && Number.isFinite(r.updatedAt) && r.updatedAt >= 0
-    ? { status: r.status, updatedAt: r.updatedAt } : undefined;
+    ? { status: r.status, updatedAt: r.updatedAt, ...(r.transport === 'app' || r.transport === 't3' ? { transport: r.transport } : {}) } : undefined;
 }
 /** Connector metadata is projected by publicProjects before reaching a browser. */
 export interface HQProject {
@@ -52,7 +53,7 @@ export interface HQLead {
 }
 /** Legacy source-floor metadata for the owner; project-floor managers receive watch-only lead views. */
 export interface HQLeadPresence { hqFloorId: string; lead: HQLead; departments?: HQLead[] }
-export interface HQTalkLine { id: string; role: 'user' | 'assistant'; text: string; from?: string; at: number; state: import('./lead-talk.js').LeadState; path?: 'inbox' | 'headless' | 't3'; error?: string }
+export interface HQTalkLine { id: string; role: 'user' | 'assistant'; text: string; from?: string; at: number; state: import('./lead-talk.js').LeadState; path?: 'inbox' | 'headless' | 't3'; transport?: LeadTransport; error?: string }
 export type HQTalkClientMsg = { t: 'hq.talk'; lead: string; text: string } | { t: 'hq.pass'; id: string } | { t: 'hq.leads.get' };
 export interface HQTalkView { ownerName: string; ownerColor: OwnerColor; mine: boolean; manager: boolean; leads: HQLead[] }
 export type HQServerMsg = { t: 'hq.leads'; view?: HQTalkView } | { t: 'hq'; view?: HQView } | { t: 'hq.gong'; project: string; projectTitle?: string; pr: number };

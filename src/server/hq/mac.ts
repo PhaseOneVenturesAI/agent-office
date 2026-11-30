@@ -91,7 +91,12 @@ export class HQMac {
   private talkNode(owner: string) {
     return this.freshest(owner)?.record.nodeId ?? [...this.records.values()].find(r => r.owner === owner && this.admitted.has(r.nodeId) && this.nodes.isOnline(r.nodeId))?.nodeId;
   }
-  cofounder(owner: string) { return this.freshest(owner)?.live.cofounder; }
+  cofounder(owner: string): LeadStatus | undefined {
+    const fresh = this.freshest(owner);
+    if (fresh) return fresh.live.cofounder;
+    const transport = this.remembered(owner)?.cofounder?.transport;
+    if (transport) return { status: 'unknown', updatedAt: 0, transport };
+  }
   activity(owner: string, lead: HQLead) { return this.work.get(this.freshest(owner)?.record.nodeId, leadWorkTarget(lead)); }
   refresh() {
     if (this.work.sweep()) this.changed();
@@ -123,10 +128,15 @@ export class HQMac {
     const last = this.links(owner).sort((a,b) => b.lastSeen - a.lastSeen)[0];
     return last && { computerName: last.computerName, connected: last.connected, lastSeen: last.lastSeen };
   }
-  rememberedSources(owner: string): LeadSource[] | undefined {
+  private remembered(owner: string) {
     if (!this.hq.owns(owner)) return;
-    const live = [...this.live.values()].filter(l => this.records.get(l.nodeId)?.owner === owner).sort((a,b) => b.observedAt - a.observedAt)[0];
-    return live?.projects.map(row => ({ mac: true, floorId: '', projects: [{ ...row.project, leadStatus: { status: 'off', updatedAt: live.observedAt }, departmentLeads: row.project.departmentLeads.map(d => ({ ...d, leadStatus: { status: 'off', updatedAt: live.observedAt } })) }], agents: [], computerName: live.computerName, observedAt: live.observedAt }));
+    return [...this.live.values()].filter(l => this.records.get(l.nodeId)?.owner === owner).sort((a,b) => b.observedAt - a.observedAt)[0];
+  }
+  rememberedSources(owner: string): LeadSource[] | undefined {
+    const live = this.remembered(owner);
+    if (!live) return;
+    const offline = (last?: LeadStatus): LeadStatus => ({ ...last, status: 'off', updatedAt: live.observedAt });
+    return live.projects.map(row => ({ mac: true, floorId: '', projects: [{ ...row.project, leadStatus: offline(row.project.leadStatus), departmentLeads: row.project.departmentLeads.map(d => ({ ...d, leadStatus: offline(d.leadStatus) })) }], agents: [], computerName: live.computerName, observedAt: live.observedAt }));
   }
   projects(owner: string) { return this.freshest(owner)?.live.projects.map(p => p.project); }
   sources(owner: string): LeadSource[] | undefined {

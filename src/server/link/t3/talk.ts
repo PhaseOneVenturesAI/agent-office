@@ -37,7 +37,7 @@ export class T3Talk {
     return this.enqueue(async () => {
       if (this.journal.pending.has(frame.id)) return;
       if (this.journal.pending.size >= 20 || [...this.journal.pending.values()].some(p => p.threadId === threadId)) {
-        this.send({ t: 'lead.state', id: frame.id, state: 'failed', error: 'This lead already has a waiting message' }); return;
+        this.send({ t: 'lead.state', id: frame.id, state: 'failed', path: 't3', error: 'This lead already has a waiting message' }); return;
       }
       try {
         const before = await readMessages(this.client, threadId, this.journal.get(threadId));
@@ -46,7 +46,7 @@ export class T3Talk {
         this.journal.pending.set(frame.id, p); this.journal.save();
         await this.resend(p);
       } catch (e) {
-        this.send({ t: 'lead.state', id: frame.id, state: 'failed', error: e instanceof T3Error ? e.message : 'Could not send to T3 on this Mac' });
+        this.send({ t: 'lead.state', id: frame.id, state: 'failed', path: 't3', error: e instanceof T3Error ? e.message : 'Could not send to T3 on this Mac' });
         this.journal.remove(frame.id);
       } finally { this.schedule(); }
     });
