@@ -259,3 +259,18 @@ A `ready` publication sends the owner one “Pitch ready: <project> <department>
 In the manager’s `/lite` pitch list, **Open / large view** opens the piece and shows its saved verdict or who still needs to decide. Read-only cost cards show **Asked in T3** and identify the owner as the person who can answer.
 
 **Live site frame.** On desktop, the home-page piece plays live on the wall screen through the TV's CSS3D technique, in a sandboxed iframe (`allow-scripts allow-same-origin allow-forms`: no top navigation, popups, downloads or device access, and no referrer). Only `https` URLs without credentials play. The published screenshot stays on the wall until the page loads, and remains if the site refuses to be framed. On phones and with reduced motion, the wall keeps the screenshot and the review keeps **Open site**.
+
+## Owner staging checks
+
+On the configured Mac with T3 running and an existing Office T3 grant, build and run:
+
+```sh
+npm ci
+npx vite build --configLoader runner
+npm run build:server
+node --import tsx tests/e2e/owner-staging.mjs
+```
+
+The manual suite verifies the owner leads and desktop chat, pending questions and hands, Studio kickoff, Mac plan limits, the portfolio, `/lite`, and the repository floors. It uses the installed AgentHarness B9 implementation and two disposable local Office accounts. The staging Office seeds a synthetic email and simulates the Access assertion on the pairing request for Studio's identity gate. Browsers sign in with local passwords. `CHROME_BIN` can point to another Chromium executable. Set `OFFICE_STAGE_CASE=4` to run only Studio, or list any scenario numbers from 1 to 8 separated by commas.
+
+The Office data, Mac link home, registry, repository checkouts and fake GitHub remote live in a temporary directory. The report and 400px and 1280px screenshots go under `.paradev/shots-e2e-owner/`. Real lead threads contribute read-only status. The link reaches the installed T3 grant through a loopback relay that permits sends only to this run's scratch threads and Studio lead. AgentHarness B9 uses the installed T3 CLI for the staged Studio project. Set `OFFICE_STAGE_HARNESS_CODE` to an AgentHarness checkout to test its B9 source in the temporary home. The suite archives the scratch threads and removes the staged Studio project on exit. Plan limits use the existing Claude, Codex and Kimi homes with file writes to the real home blocked for CLI readers. Staleness is checked after stopping the test link and advancing the browser clock.
