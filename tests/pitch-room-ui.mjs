@@ -12,7 +12,7 @@ const { sendTalk } = await tsImport('../src/server/hq/talk-handlers.ts', import.
 const root = realpathSync(process.cwd()), out = `${root}/.paradev/shots-pitch-room`;
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(`${out}/fixture-`), office = activityOffice(data), errors = [], warnings = [], links = [], seen = new Set(), pages = new Map();
-const project = { name: 'Plimbo', repo: 'owner/plimbo', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead', lead: 'marketing', leadStatus: { status: 'idle', updatedAt: Date.now() } }] };
+const project = { name: 'Plimbo', title: 'Plimbo Studio', repo: 'owner/plimbo', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead', lead: 'marketing', leadStatus: { status: 'idle', updatedAt: Date.now() } }] };
 let pitch;
 const server = await createServer({ configFile: `${root}/vite.config.ts`, root: `${root}/src/client`, configLoader: 'runner', cacheDir: `${out}/vite`, logLevel: 'error', server: { host: '127.0.0.1', port: 0, fs: { allow: [root, realpathSync(`${root}/node_modules`)] } } });
 await server.listen();
@@ -94,6 +94,9 @@ try {
   assert.equal(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-flow-world').children.filter(o=>o.name.startsWith('pitch-direction-')).length),3);
   await stand(page,10.7,9,9.6,10.4,0);await shot(page,'02-glass-directions-desktop');
   await stand(page,10.7,10.45,9.5,10.45,.25);await page.keyboard.press('KeyE');await page.getByRole('dialog',{name:'Pitch room',exact:true}).waitFor();
+  const projectSelect = page.getByLabel('Pitch project');
+  assert.equal(await projectSelect.inputValue(), 'Plimbo');
+  assert.equal(await projectSelect.locator('option:checked').innerText(), 'Plimbo Studio');
   await page.locator('.pitch-direction').first().getByRole('button',{name:'Pick',exact:true}).click();
   await page.getByRole('button',{name:'Picked',exact:true}).waitFor();await page.waitForTimeout(200);
   assert.equal(links.at(-1).text,'Jonathan picked direction Gallery (a)');

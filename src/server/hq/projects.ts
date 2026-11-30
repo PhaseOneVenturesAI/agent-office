@@ -17,6 +17,7 @@ export function readProjects(file: string, scope?: { project: string; roots: str
     const own = !!scope && ((!!registered && scope.roots.includes(registered)) || p.path === scope.project);
     const repo = githubRepo(p.url);
     return [{ ...(own ? { own: true } : {}), ...(repo ? { repo } : {}), name: typeof p.name === 'string' && p.name.trim() ? p.name : typeof p.path === 'string' ? path.basename(p.path) : '',
+      title: p.displayName,
       lead: p.leadThreadId ?? p.leadSessionId,
       ...(needs && typeof p.path === 'string' ? { needs: needsFor(needs, p.path, own ? scope?.roots : []) } : {}),
       hasMainLead: !!(typeof p.leadSessionId === 'string' && p.leadSessionId || typeof p.leadThreadId === 'string' && p.leadThreadId),

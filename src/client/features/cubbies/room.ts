@@ -77,7 +77,7 @@ export class CubbyRoom {
       this.dropInterior();
       changed = true;
     }
-    if (interior && info && this.interior) this.interior.sync(info.id, interior, info.lamp, ownerName, face === 'watch', info.ownerColor);
+    if (interior && info && this.interior) this.interior.sync(info.id, interior, info.lamp, ownerName, face === 'watch', info.ownerColor, info.hqLead?.lead.projectTitle);
     this.decor.spareDesk.visible = !this.interior;
     return changed;
   }

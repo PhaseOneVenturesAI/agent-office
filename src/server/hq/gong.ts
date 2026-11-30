@@ -22,7 +22,7 @@ export function hqFloorEmit(ctx: Ctx): Ctx['toFloor'] {
     sent.add(key); seen.set(ctx, sent);
     for (const c of ctx.clients.values()) {
       const id = ctx.floorOf(c)?.id;
-      if (id && !c.out && ctx.hq.is(id) && ctx.hq.visible(id, c.accountId)) ctx.sendTo(c, { t: 'hq.gong', project: project.name, pr: msg.pr });
+      if (id && !c.out && ctx.hq.is(id) && ctx.hq.visible(id, c.accountId)) ctx.sendTo(c, { t: 'hq.gong', project: project.name, ...(project.title ? { projectTitle: project.title } : {}), pr: msg.pr });
     }
   };
 }

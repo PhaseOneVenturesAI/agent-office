@@ -23,7 +23,7 @@ export function openTalk(net: Net, id: string, extra?: { el: HTMLElement; close(
   const access = () => store.me.account?.name === account ? store.leadTalk : undefined;
   const paint = () => {
     const lead = current(), view = access();
-    title.textContent = lead ? `${lead.project} · ${lead.title}` : 'Lead unavailable';
+    title.textContent = lead ? `${lead.projectTitle ?? lead.project} · ${lead.title}` : 'Lead unavailable';
     status.textContent = lead ? `${lead.role} · ${leadStatus(lead)}` : '';
     const lines = view?.mine ? lead?.conversation ?? [] : [];
     log.hidden = !view?.mine;

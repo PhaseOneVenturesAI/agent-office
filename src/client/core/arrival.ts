@@ -197,9 +197,10 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
     }
     const n = store.floors.findIndex((f) => f.id === store.floor);
     $('project-meta').classList.remove('lobby');
-    $('project-name').textContent = `🏢 ${p.name}`;
+    const name = store.floors[n]?.name ?? p.name;
+    $('project-name').textContent = `🏢 ${name}`;
     $('project-meta').textContent = [n >= 0 && `🛗 floor ${n + 1} of ${store.floors.length}`, p.branch && `⎇ ${p.branch}`, p.dir, `default: ${providerLabel(p.defaultProvider, p)}`].filter(Boolean).join(' · ');
-    ctx.world().setProjectName(p.name);
+    ctx.world().setProjectName(name);
   }
   store.on('floors', renderProject);
   store.on('project', renderProject);

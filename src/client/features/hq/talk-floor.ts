@@ -30,7 +30,7 @@ export function talkFloor(ctx: Ctx, deps: HQLeadDeps) {
       key = next; work.clear(); people.forEach(p => p.dispose()); people = []; targets = []; group.clear();
       leads.forEach((lead, i) => {
         const model = new PersonalPerson(lead.title, view!.ownerColor, { skin: 0, hair: 0, style: 0 });
-        model.setUniform(view!.ownerName, lead.project, personalRole({ department: lead.role }, lead.role === 'CEO'), view!.ownerColor, lead.title);
+        model.setUniform(view!.ownerName, lead.projectTitle ?? lead.project, personalRole({ department: lead.role }, lead.role === 'CEO'), view!.ownerColor, lead.title);
         model.setDoing(statusText(lead));
         const at = room ? toFloor(room.place, -room.place.width / 2 + 1 + i % 3 * 1.3, -room.place.depth / 2 + 1.4 + Math.floor(i / 3) * 1.3) : { x: -5 + i % 4 * 1.6, z: 9 + Math.floor(i / 4) * 1.5 };
         model.root.position.set(at.x, room?.place.y ?? 0, at.z); model.root.name = `project-body-${lead.id}`;

@@ -122,7 +122,7 @@ export class Interior {
     this.group.add(this.agentsGroup);
   }
 
-  sync(cubbyId: string, it: CubbyInterior, lampState: CubbyInfo['lamp'], ownerName: string, watching = false, color: OwnerColor = defaultOwnerColor(ownerName)) {
+  sync(cubbyId: string, it: CubbyInterior, lampState: CubbyInfo['lamp'], ownerName: string, watching = false, color: OwnerColor = defaultOwnerColor(ownerName), projectTitle?: string) {
     this.cubbyId = cubbyId;
     this.interior = it;
     this.asleep = lampState === 'asleep';
@@ -131,7 +131,7 @@ export class Interior {
       this.leadLook = lookKey;
       this.lead.setLook(it.look);
     }
-    const project = store.project?.name ?? 'Project';
+    const project = projectTitle ?? store.project?.name ?? 'Project';
     this.lead.setUniform(ownerName, project, personalRole(it.agents.find(a => a.role === 'lead'), true), color);
     const doing = this.asleep ? `💤 asleep on ${clip(it.computerName, 20)}` : it.error ? `⚠️ ${clip(it.error, 40)}` : watching ? 'E to listen in' : `E to talk · ${clip(it.computerName, 20)}`;
     if (doing !== this.leadDoing) this.lead.setDoing((this.leadDoing = doing));

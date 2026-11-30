@@ -2,7 +2,7 @@ import { legacyCubby } from './support/legacy-cubby.js';
 import { publicProjects } from '../src/shared/protocol/hq.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, statSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, statSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { Building } from '../src/server/building.js';
 import { HQ } from '../src/server/hq/index.js';
@@ -101,6 +101,15 @@ test('HQ office chat and positions reach HQ occupants only and never enter share
   assert.ok(b.ws.sent.some((m: any) => m.t === 'peer.move')); assert.equal(e.ws.sent.length, 0);
   f.ctx.broadcast({ t: 'peer.update', peer: a.peer });
   assert.equal(e.ws.sent.at(-1).peer.floor, undefined); assert.equal(e.ws.sent.at(-1).peer.x, 0);
+});
+test('registry displayName is an optional bounded title, separate from the existing project name', t => {
+  const { dir } = fixture(t);
+  const file = path.join(dir, 'projects.json');
+  writeFileSync(file, JSON.stringify({ projects: { ProjectKey: { name: 'ProjectKey', displayName: '  Project\nName  ' } } }));
+  assert.deepEqual(readProjects(file), [{ name: 'ProjectKey', title: 'Project Name', hasMainLead: false, departmentLeads: [] }]);
+  const row = { name: 'ProjectKey', hasMainLead: false, departmentLeads: [] };
+  assert.equal(cleanProjects([{ ...row, title: 't'.repeat(100) }])[0].title, 't'.repeat(60));
+  for (const title of [undefined, ' ProjectKey ', ' ', 42]) assert.deepEqual(cleanProjects([{ ...row, title }]), [row]);
 });
 test('projects reader and snapshot cleaner whitelist types, fields and lengths and preserve the frame cap', () => {
   const before = readFileSync(registry); assert.equal(projects.length, 3); assert.equal(projects[1].name, 'agent-office');

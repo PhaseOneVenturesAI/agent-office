@@ -16,7 +16,7 @@ export function openHQLead(ctx: Ctx, lead: HQLead, current: () => HQLead | undef
     const details = lead.mac ? macLeadDetails(ctx, lead, current) : undefined;
     if (details) body.append(details.el);
     if (visit) body.append(h('button.btn.hq-go', { onclick: visit }, 'Go there'));
-    return openModal(h('div.modal.hq-lead-card', { role: 'dialog', 'aria-label': lead.title }, h('header', {}, h('h2', {}, `${lead.project} · ${lead.title}`)), body), { onClose: () => details?.close() });
+    return openModal(h('div.modal.hq-lead-card', { role: 'dialog', 'aria-label': lead.title }, h('header', {}, h('h2', {}, `${lead.projectTitle ?? lead.project} · ${lead.title}`)), body), { onClose: () => details?.close() });
   }
   const messages = leadMessages(ctx, current), el = h('div');
   const extension = { ...messages, el, paint: (...args: Parameters<typeof messages.paint>) => {
