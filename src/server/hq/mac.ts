@@ -1,6 +1,7 @@
 import { PitchDecisions } from '../pitch/decisions.js';
 import { HQLiveWork, leadWorkTarget } from './live-work.js';
 import type { HQLead } from '../../shared/protocol/hq.js';
+import { MacLimits, type MacLimitsViewers } from '../limits/mac.js';
 import { HQTalk } from './talk.js';
 import { cleanLeadStatus, type LeadStatus } from '../../shared/protocol/hq.js';
 import { Pairings } from '../link/pairings.js';
@@ -22,13 +23,15 @@ export class HQMac {
   private live = new Map<string, Observation>();
   private admitted = new Map<string, string>();
   private file: string;
+  readonly limits: MacLimits;
   readonly talk: HQTalk;
   readonly decisions: PitchDecisions;
   readonly work: HQLiveWork;
   readonly dataDir: string;
   readonly pairings: Pairings;
   readonly pitches = new PitchStore();
-  constructor(dir: string, private hq: Pick<HQ, 'owns' | 'is' | 'floorId' | 'studio'>, private nodes: Nodes, private changed: () => void, private now = Date.now) {
+  constructor(dir: string, private hq: Pick<HQ, 'owns' | 'is' | 'floorId' | 'studio'>, private nodes: Nodes, private changed: () => void, private now = Date.now, limitViewers?: MacLimitsViewers) {
+    this.limits = new MacLimits(limitViewers, now);
     this.dataDir = dir;
     this.decisions = new PitchDecisions(dir);
     this.work = new HQLiveWork(now);
@@ -68,6 +71,7 @@ export class HQMac {
   }
   private remove(id: string) {
     this.work.forget(id);
+    this.limits.forget(id);
     this.pairings.forgetNode(id);
     const r = this.records.get(id); this.records.delete(id); this.admitted.delete(id);
     if (r?.computerId) this.live.delete(this.key(r.owner, r.computerId));
@@ -102,7 +106,12 @@ export class HQMac {
     if (this.work.sweep()) this.changed();
     this.pairings.sweep();
     this.talk.sweep(node => this.nodes.isOnline(node) && this.admitted.has(node));
-    for (const node of this.admitted.keys()) if (!this.nodes.isOnline(node)) {
+    for (const node of this.admitted.keys()) {
+      if (this.nodes.isOnline(node)) {
+        const owner = this.records.get(node)?.owner;
+        if (owner && this.hq.owns(owner)) this.nodes.sendSigned(node, () => this.limits.demand(owner));
+        continue;
+      }
       const r = this.records.get(node);
       if (r) { r.lastSeen = this.now(); try { this.save(); } catch { /* live status still changes */ } }
       this.work.forget(node);
@@ -160,6 +169,10 @@ export class HQMac {
     // Consume all frames for HQ invitations: they can never become cubby connections.
     if (!owner || owner !== r.owner || !this.hq.owns(owner) || !this.hq.is(r.floor) || !this.nodes.isOnline(nodeId) || !raw || typeof raw !== 'object') return true;
     const f = raw as any;
+    if (f.t === 'hq.limits') {
+      if (this.admitted.has(nodeId)) this.limits.accept(nodeId, owner, f);
+      return true;
+    }
     if (f.t === 'hq.activity') {
       const projects = r.computerId ? this.live.get(this.key(owner, r.computerId))?.projects : undefined;
       if (this.work.accept(nodeId, f, this.admitted.has(nodeId), target => {
@@ -181,6 +194,7 @@ export class HQMac {
       const binding = { t: 'hq.ready' as const, computerId: r.computerId!, owner, floor: r.floor, connection: randomUUID() };
       if (this.nodes.sendSigned(nodeId, key => ({ ...binding, signature: macSignature(key, binding) }))) {
         this.admitted.set(nodeId, short(f.computerName, 60) || 'Mac');
+        this.nodes.sendSigned(nodeId, () => this.limits.demand(owner));
         this.changed();
       }
       return true;

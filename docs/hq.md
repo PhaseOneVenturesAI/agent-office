@@ -31,7 +31,9 @@ agent-office link https://office.example --run
 
 This mode uses the saved token and never starts pairing. Without a token it prints the one-time setup command and exits with code `78`, which the harness must treat as needing setup rather than repeatedly relaunching. The Office CLI does not install the LaunchAgent. Network reconnects wait 1, 2, 4, 8, 16, then at most 30 seconds. Stop a foreground link with Ctrl-C.
 
-For an office behind Cloudflare Access, the link automatically reads the existing `cloudflared access token --app` cache. It never launches a login or follows a credential-bearing redirect. If Access refuses the connection, the running link prints:
+Each link log line starts with an ISO UTC timestamp. Reconnect messages include the HTTP status, socket error code or WebSocket close code when available. For the harness LaunchAgent, see `~/Library/Logs/agent-office-link.log`.
+
+For an office behind Cloudflare Access, the link automatically reads the existing `cloudflared access token --app` cache. It never launches a login or follows a credential-bearing redirect. If Access refuses the connection, the running link logs the sign-in command after the timestamp:
 
 ```sh
 Cloudflare sign-in needed: run `cloudflared access login https://office.example`
@@ -48,6 +50,24 @@ agent-office link https://office.example --check-access
 ```
 
 When that file exists, the link sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every pairing and poll request and on the `/ws/node` websocket, instead of the cloudflared login. It reads the file again for each connection, so replacing the token takes effect at the next reconnect. The values are only sent to an `https` office and are never logged or printed. Without the file, the cloudflared login is used as above. If the file is readable by anyone else, is a link, or lacks either field, the link refuses to start and names the fix (under `--run` it exits `78`). `--check-access` makes one request and prints only `service token OK` or `refused (<reason>)`.
+
+### Mac plan limits
+
+Turn on **⏳ Plan limits** in the office menu. The HQ owner sees the linked Mac's accounts alongside office sign-ins, grouped by the Claude, Codex and Kimi tabs. The link checks `~/.claude`, `~/.claude-info`, `~/.codex` and `~/.kimi-code`. It uses the local Claude and Codex executables and the Kimi CLI's saved sign-in. Claude account names come from the local part of the email when available, with **default** and **info** as fallbacks.
+
+For additional homes or custom account labels, put a `limitsHomes` array in `~/.agent-office/link/config.json` on the Mac:
+
+```json
+{
+  "limitsHomes": [
+    { "provider": "claude", "home": "~/.claude", "label": "jonathan" },
+    { "provider": "claude", "home": "~/.claude-info", "label": "info" },
+    { "provider": "claude", "home": "~/.claude-work", "label": "work" }
+  ]
+}
+```
+
+Use absolute paths or paths starting with `~/` and short labels of up to 24 characters. The link reports up to 12 accounts. It samples at most once every two minutes while an owner client is connected. Samples stay in server memory through a link outage and are marked stale five minutes after their last successful read. Read failures show **Mac read unavailable**. The link sends only provider and account labels, plan labels, usage percentages, timestamps and a failure flag. Credentials, full email addresses and home paths stay on the Mac.
 
 ### Snapshot sources and privacy
 

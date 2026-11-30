@@ -96,6 +96,8 @@ export function onConnection(ctx: Ctx, ws: WebSocket, url: URL, session: Session
     floor.workers.wakeAll();
   }
   limitsOf(client).refresh();
+  const macLimits = ctx.hq?.mac?.limits?.view(client.accountId);
+  if (macLimits?.length) sendTo(client, { t: 'mac.limits', accounts: macLimits });
   if (account) {
     sendTo(client, { t: 'signins', state: signins.state(account.id) });
     void signins.look(account.id);

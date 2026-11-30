@@ -14,7 +14,11 @@ import { AccessRequired, cachedAccess, connection, reconnect, request, signInNee
 import { startNeedsRefresh } from './needs-refresh.js';
 import { startLeadTalk } from './talk.js';
 import { checkAccess, serviceHeaders, ServiceTokenError } from './service-token.js';
-export async function linkCommand(args: string[], home = os.homedir(), log = console.log): Promise<number> {
+import { LinkLimits, macLimitSources, type LimitSource } from './limits.js';
+import { timestampedLog } from './log.js';
+
+export async function linkCommand(args: string[], home = os.homedir(), write = console.log): Promise<number> {
+  const log = timestampedLog(write);
   if (args.includes('--t3-pair')) {
     const at = args.indexOf('--hours'), hours = at < 0 ? 0.25 : Number(args[at + 1]);
     if (args.length !== (at < 0 ? 1 : 3) || !(hours > 0 && hours <= 24)) { log('Use agent-office link --t3-pair [--hours 1-24]'); return 2; }
@@ -57,7 +61,11 @@ export async function linkCommand(args: string[], home = os.homedir(), log = con
       }
       if (!token) { log('Mac pairing expired; run link again'); return 1; }
     }
-    connector = new MacConnector(config, token!, undefined, frame => { talks?.talk.receive(frame); void projects?.receive(frame); });
+    let sources: LimitSource[] = [];
+    const limits = new LinkLimits(() => (sources = macLimitSources(home, undefined, sources)), frame => connector!.sendLimits(frame));
+    connector = new MacConnector(config, token!, undefined, frame => {
+      void limits.receive(frame); talks?.talk.receive(frame); void projects?.receive(frame);
+    }, () => limits.disconnected());
     talks = await startLeadTalk(config, frame => { const sent = connector!.sendLead(frame); if (frame.t === 'lead.reply') void connector!.snapshot(); return sent; });
     projects = new LinkProjects(config, frame => { connector!.sendLead(frame); void connector!.snapshot(); });
     t3Live = new T3Live(config, frame => connector!.sendActivity(frame));
