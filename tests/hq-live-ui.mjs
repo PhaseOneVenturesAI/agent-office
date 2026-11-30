@@ -245,6 +245,8 @@ try {
   const menu = page.getByRole('menu', { name: 'Menu', exact: true });
   await menu.waitFor();
   assert.equal(await menu.getByRole('menuitem', { name: /Issues|Pull requests|Task queue|Meeting room/ }).count(), 0);
+  await page.evaluate(() => window.__office.store.emit('workers'));
+  assert.equal(await page.locator('#workers .empty').textContent(), 'No workers here.');
   await page.keyboard.press('Escape');
   const paletteKey = await page.evaluate(() => /Mac/i.test(navigator.platform)) ? 'Meta+KeyK' : 'Control+KeyK';
   await page.keyboard.press(paletteKey);
@@ -252,6 +254,9 @@ try {
   await palette.waitFor();
   assert.doesNotMatch(await palette.innerText(), /Hire a worker|Task queue|Issues board|PR board|Meeting room/i);
   await page.keyboard.press('Escape');
+  await leave();
+  await page.evaluate(() => window.__office.store.emit('workers'));
+  assert.match(await page.locator('#workers .empty').textContent(), /press E to hire one/);
   // Real lite entry receives exactly the same owner/manager-filtered HQ view.
   const lite = await browser.newPage({ viewport: { width: 400, height: 844 } }); await lite.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
   await lite.addInitScript(() => localStorage.setItem('agent-office.profile', JSON.stringify({ name: 'Jonathan', color: '#5b3cc4', look: { skin: 0, hair: 0, style: 0 } })));
