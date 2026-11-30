@@ -253,7 +253,7 @@ try {
   assert.doesNotMatch(await palette.innerText(), /Hire a worker|Task queue|Issues board|PR board|Meeting room/i);
   await page.keyboard.press('Escape');
   // Real lite entry receives exactly the same owner/manager-filtered HQ view.
-  const lite = await browser.newPage(); await lite.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
+  const lite = await browser.newPage({ viewport: { width: 400, height: 844 } }); await lite.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
   await lite.addInitScript(() => localStorage.setItem('agent-office.profile', JSON.stringify({ name: 'Jonathan', color: '#5b3cc4', look: { skin: 0, hair: 0, style: 0 } })));
   await lite.routeWebSocket(/\/ws(?:\?|$)/, ws => sockets.set(lite, ws));
   await lite.goto(`http://127.0.0.1:${server.httpServer.address().port}/lite`); await lite.waitForFunction(() => window.__lite?.net.up);
@@ -263,17 +263,24 @@ try {
       { id: 'hq', name: 'HQ', hq: { ownerName: 'Jonathan', mine: false } },
       { id: 'plimbo', name: 'Plimbo' },
     ];
-    s.floor = 'hq'; s.emit('floors'); s.emit('floor');
+    s.floor = 'hq'; s.project = { name: 'HQ', dir: '/fixture/hq' };
+    s.emit('floors'); s.emit('floor'); s.emit('project');
   });
   push(lite, { t: 'hq', view: hq(true) }); await lite.locator('#btn-hq').click();
   const projectShortcuts = lite.locator('#btn-issues, #btn-pulls, #btn-queue, #btn-new');
   assert.deepEqual(await projectShortcuts.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [0, 0, 0, 0]);
+  assert.equal(await lite.locator('#workers .lite-empty').textContent(), 'No workers here.');
   assert.match(await lite.locator('.hq-needs').first().innerText(), /literal text/);
   for (const [width, height, suffix] of [[1280,800,'desktop'],[390,844,'phone']]) { await lite.setViewportSize({ width, height }); await lite.waitForTimeout(400); await lite.screenshot({ path: `${out}/06-phone-lite-${suffix}.png` }); }
   push(lite, { t: 'hq', view: hq(false) }); await lite.waitForTimeout(100); assert.doesNotMatch(await lite.locator('.body').innerText(), /literal text/);
   push(lite, { t: 'hq' }); await lite.waitForTimeout(100); assert.equal(await lite.locator('#btn-hq').isVisible(), false); assert.doesNotMatch(await lite.locator('.body').innerText(), /Live task|literal text/);
-  await lite.evaluate(() => { const s = window.__lite.store; s.floor = 'plimbo'; s.emit('floor'); });
+  await lite.evaluate(() => {
+    const s = window.__lite.store;
+    s.floor = 'plimbo'; s.project = { name: 'Plimbo', dir: '/fixture/plimbo' };
+    s.emit('floor'); s.emit('project');
+  });
   assert.deepEqual(await projectShortcuts.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [1, 1, 1, 1]);
+  assert.match(await lite.locator('#workers .lite-empty').innerText(), /New task hires someone/);
   await lite.close(); assert.deepEqual(errors, []);
   writeFileSync(`${out}/report.json`, JSON.stringify({ helpers, rows, labelEvidence, errors, screenshots: out }, null, 2));
   console.log(`HQ live UI checks passed. Screenshots: ${out}`);

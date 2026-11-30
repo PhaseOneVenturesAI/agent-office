@@ -147,7 +147,11 @@ function renderWorkers() {
   const list = byUrgency(store.workers.values());
   const ul = $('workers');
   ul.replaceChildren(...list.map(workerCard));
-  if (!list.length) ul.append(h('li.lite-empty', {}, store.project ? 'Nobody is working on this floor. ✨ New task hires someone.' : 'No workers here.'));
+  if (!list.length) {
+    const hasWorkShortcuts = store.project && !store.currentFloor()?.hq;
+    const text = hasWorkShortcuts ? 'Nobody is working on this floor. ✨ New task hires someone.' : 'No workers here.';
+    ul.append(h('li.lite-empty', {}, text));
+  }
   $('waiting-now').textContent = waitingLabel(waitingInOrder(list));
   renderTitle();
 }
