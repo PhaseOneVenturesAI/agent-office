@@ -11,9 +11,10 @@ export function isOwnerColor(value: unknown): value is OwnerColor {
 }
 /** Preserve the selected swatch when loading records written before the contrast adjustment. */
 export function savedOwnerColor(value: unknown): OwnerColor | undefined {
+  if (typeof value !== 'string') return;
   if (isOwnerColor(value)) return value;
   const previous = ['#6c4fd8', '#1f8a7a', '#d1495b', '#e07a3f', '#1e40c8', '#3f8f4f', '#c94f8a', '#4a5568'];
-  const index = previous.indexOf(String(value));
+  const index = previous.indexOf(value);
   return index < 0 ? undefined : OWNER_PALETTE[index].color;
 }
 export function defaultOwnerColor(accountId: string): OwnerColor {

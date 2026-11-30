@@ -194,6 +194,12 @@ Use the elevator or the `/lite` floor picker to reach the work shortcuts on a re
 
 At startup, the office imports saved account colours from `cubbies.json` into `owner-appearance.json` in the server data directory. The new file is private and keyed by account. The old file stays in place. Accounts without a saved colour use their stable default.
 
+The import uses each account’s first valid saved colour. On upgrade, the office also repairs a saved fallback when the earlier import took its default from a row without a valid colour. Explicit choices and valid first swatches take precedence, including when they match the account default. A repair records where the colour came from and preserves the held-message links.
+
+If `owner-appearance.json` contains invalid JSON, an invalid account mapping, or damaged account rows, the office keeps a private `owner-appearance.json.bad-*` copy before writing the repair. The repair preserves recorded choices and fills missing accounts from the legacy file. Later startups reuse the repaired record.
+
+If the old file is missing or malformed, the office starts with the colours it already has. Invalid JSON or an invalid record list logs a warning. Restore a readable `cubbies.json` and restart to retry the import.
+
 Held messages from retired rooms follow the linked main lead on their original floor. They stay waiting while the project is unlinked or its Mac is offline, subject to the normal expiry.
 
 ## Live helpers, tasks and needs
