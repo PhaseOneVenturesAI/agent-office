@@ -1,3 +1,4 @@
+import { cleanReview, type LeadReview } from './lead-review.js';
 /**
  * v8 phase 2: talking to the owner's leads through the Mac link.
  * Frames ride the link's existing /ws/node connection. Session ids, paths and
@@ -9,12 +10,19 @@ export const TALK_TEXT_CAP = 4000;
 export type TalkTarget = { cofounder: true } | { project: string; department?: number };
 
 /** Office → link. `from` is a display label: "Jonathan", or "Ivan H (held, passed on by Jonathan)". */
-export interface LeadSend { t: 'lead.send'; id: string; target: TalkTarget; text: string; from: string }
+export interface LeadSend { t: 'lead.send'; id: string; target: TalkTarget; text: string; from: string; review?: LeadReview }
 
 export type LeadState = 'queued' | 'delivered' | 'working' | 'replied' | 'failed';
+export type LeadTransport = 'app' | 't3';
 /** Link → office. `path` says how it was delivered; `error` is a short owner-facing sentence. */
-export interface LeadStateFrame { t: 'lead.state'; id: string; state: Exclude<LeadState, 'replied'>; path?: 'inbox' | 'headless'; error?: string }
+export interface LeadStateFrame { t: 'lead.state'; id: string; state: Exclude<LeadState, 'replied'>; path?: 'inbox' | 'headless' | 't3'; error?: string }
 export interface LeadReply { t: 'lead.reply'; id: string; text: string }
+
+export function leadRecoveryHint(path?: LeadStateFrame['path'], transport?: LeadTransport) {
+  if (path === 't3' || !path && transport === 't3') return 'Check the lead in T3';
+  if (path || transport === 'app') return 'Check the lead in the Claude app';
+  return 'Check the lead on your Mac';
+}
 
 export const TALK_ID = /^[a-f0-9-]{36}$/;
 const clip = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim().slice(0, n) : '';
@@ -31,7 +39,9 @@ export function cleanTarget(raw: unknown): TalkTarget | undefined {
 
 export function cleanLeadSend(raw: any): LeadSend | undefined {
   const target = cleanTarget(raw?.target), text = clip(raw?.text, TALK_TEXT_CAP), from = clip(raw?.from, 80);
-  return raw?.t === 'lead.send' && TALK_ID.test(raw.id) && target && text && from ? { t: 'lead.send', id: raw.id, target, text, from } : undefined;
+  const review = raw?.review === undefined ? undefined : cleanReview(raw.review);
+  if (raw?.review !== undefined && !review) return;
+  return raw?.t === 'lead.send' && TALK_ID.test(raw.id) && target && text && from ? { t: 'lead.send', id: raw.id, target, text, from, ...(review ? { review } : {}) } : undefined;
 }
 
 export function cleanLeadFrame(raw: any): LeadStateFrame | LeadReply | undefined {
@@ -39,7 +49,7 @@ export function cleanLeadFrame(raw: any): LeadStateFrame | LeadReply | undefined
   if (raw.t === 'lead.reply') { const text = clip(raw.text, TALK_TEXT_CAP); return text ? { t: 'lead.reply', id: raw.id, text } : undefined; }
   if (raw.t !== 'lead.state' || !['queued', 'delivered', 'working', 'failed'].includes(raw.state)) return undefined;
   const error = clip(raw.error, 200);
-  return { t: 'lead.state', id: raw.id, state: raw.state, ...(raw.path === 'inbox' || raw.path === 'headless' ? { path: raw.path } : {}), ...(error ? { error } : {}) };
+  return { t: 'lead.state', id: raw.id, state: raw.state, ...(raw.path === 'inbox' || raw.path === 'headless' || raw.path === 't3' ? { path: raw.path } : {}), ...(error ? { error } : {}) };
 }
 
 /** The text a lead receives. Always says who it is from; never claims to be Jonathan's approval. */

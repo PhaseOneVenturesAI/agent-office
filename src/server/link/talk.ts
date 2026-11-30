@@ -1,3 +1,6 @@
+import { T3Talk } from './t3/talk.js';
+import type { T3Client } from './t3/client.js';
+import { saveReview } from './reviews.js';
 import { cleanLeadFrame, cleanLeadSend, type LeadReply, type LeadSend, type LeadStateFrame } from '../../shared/protocol/lead-talk.js';
 import { LeadError } from '../cubbies/local/lead.js';
 import type { MacConfig } from '../hq/local/config.js';
@@ -13,7 +16,7 @@ export interface TalkClock {
 }
 const systemClock: TalkClock = { now: Date.now, after(fn, ms) { const timer = setTimeout(fn, ms); timer.unref(); return () => clearTimeout(timer); } };
 export interface TalkOptions {
-  stateDirectory?: string; platform?: string; clock?: TalkClock;
+  t3Client?: T3Client; stateDirectory?: string; platform?: string; clock?: TalkClock;
   resolve?: (frame: LeadSend) => LocalTarget;
   live?: (target: LocalTarget) => SessionRecord | undefined;
   inbox?: typeof sendInbox;
@@ -32,6 +35,9 @@ export class LeadTalk {
   private jobs = new Set<Promise<void>>();
   private closed = false;
   private clock: TalkClock;
+  private t3?: T3Talk;
+  start() { this.t3Transport().start(); }
+  private t3Transport() { return this.t3 ??= new T3Talk(this.config.home, f => this.closed ? false : this.send(f), this.clock, this.options.t3Client); }
   readonly stateDirectory: string;
   constructor(private config: MacConfig, private send: (frame: LeadStateFrame | LeadReply) => unknown, private options: TalkOptions = {}) {
     this.clock = options.clock ?? systemClock;
@@ -44,12 +50,18 @@ export class LeadTalk {
     let target: LocalTarget;
     try {
       target = (this.options.resolve ?? (f => resolveTarget(this.config, f.target)))(frame);
+      if (target.transport === 't3') {
+        saveReview(frame, target.project);
+        void this.t3Transport().receive(frame, target.t3ThreadId!).catch(() => this.failed(frame, 'Could not persist T3 delivery'));
+        return;
+      }
       const live = this.live(target);
       // A bridge-only and a native-id target for the same process share one queue.
       if (live?.sessionId) target = { ...target, key: live.sessionId };
     } catch (e) { return this.failed(frame, this.error(e)); }
     const queue = this.queues.get(target.key) ?? [];
     if (queue.length >= 6 || this.ids.size >= 20) return this.failed(frame, 'Too many waiting messages');
+    try { saveReview(frame, target.project); } catch (e) { return this.failed(frame, this.error(e)); }
     const turn: Turn = { frame, target, abort: new AbortController(), done: false };
     this.ids.add(frame.id); queue.push(turn); this.queues.set(target.key, queue);
     if (queue.length === 1) this.launch(turn); else this.state(turn, 'queued');
@@ -76,6 +88,7 @@ export class LeadTalk {
       while (!turn.done) {
         // Resolve again after queueing: hidden/archived projects and changed leads cannot receive stale work.
         const current = (this.options.resolve ?? (f => resolveTarget(this.config, f.target)))(turn.frame);
+        if (current.transport === 't3') throw new LeadError('The registered lead changed; send the message again');
         if (current.sessionId !== turn.target.sessionId || current.appSession !== turn.target.appSession || current.project !== turn.target.project) throw new LeadError('The registered lead changed; send the message again');
         record = this.live(current);
         if (!record || record.status === 'idle') break;
@@ -135,6 +148,7 @@ export class LeadTalk {
   async close() {
     this.closed = true;
     for (const queue of [...this.queues.values()]) for (const turn of [...queue]) this.finish(turn);
+    await this.t3?.close();
     await Promise.allSettled(this.jobs);
   }
 }
@@ -142,5 +156,6 @@ export async function startLeadTalk(config: MacConfig, send: (frame: LeadStateFr
   const talk = new LeadTalk(config, send, options);
   const server = await startActivity(talk.stateDirectory);
   server.activity.on('activity', talk.activity);
+  talk.start();
   return { talk, activity: server.activity, async close() { await talk.close(); await server.close(); } };
 }

@@ -1,17 +1,18 @@
 import type { HQLead } from '../../../shared/protocol/hq';
+import { leadRecoveryHint } from '../../../shared/protocol/lead-talk';
 import type { Net } from '../../net';
 import { store } from '../../state';
 import { h, openModal } from '../../ui/dom';
+import { leadStatusLabel } from './portfolio';
 import './talk.css';
 export function wireTalk(net: Net) {
   const refresh = () => net.send({ t: 'hq.leads.get' });
   store.on('floor', refresh); store.on('me', refresh); net.onStatus(up => { if (up) refresh(); });
   refresh();
 }
-export function leadStatus(lead: HQLead) {
-  return { busy: 'working', idle: 'idle', off: 'offline', unknown: 'status unknown' }[lead.leadStatus?.status ?? 'unknown'];
-}
+export function leadStatus(lead: HQLead) { return leadStatusLabel(lead.leadStatus).toLowerCase(); }
 export function openTalk(net: Net, id: string, extra?: { el: HTMLElement; close(): void }) {
+  if (!store.leadTalk?.mine && !store.leadTalk?.manager) { extra?.close(); return; }
   const account = store.me.account?.name;
   const log = h('div.talk-log', { 'aria-live': 'polite' }), held = h('section.talk-held'), note = h('p.talk-note');
   const text = h('textarea', { rows: 3, maxlength: 4000, 'aria-label': 'Message', placeholder: 'Write a message…' });
@@ -22,13 +23,18 @@ export function openTalk(net: Net, id: string, extra?: { el: HTMLElement; close(
   const access = () => store.me.account?.name === account ? store.leadTalk : undefined;
   const paint = () => {
     const lead = current(), view = access();
-    title.textContent = lead ? `${lead.project} · ${lead.title}` : 'Lead unavailable';
+    title.textContent = lead ? `${lead.projectTitle ?? lead.project} · ${lead.title}` : 'Lead unavailable';
     status.textContent = lead ? `${lead.role} · ${leadStatus(lead)}` : '';
     const lines = view?.mine ? lead?.conversation ?? [] : [];
     log.hidden = !view?.mine;
-    log.replaceChildren(...lines.map(l => h('article.talk-line', { class: l.role }, h('b', {}, l.role === 'assistant' ? lead!.title : l.from ?? 'You'),
-      h('p', {}, l.text), h('small', {}, `${new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${l.state === 'working' ? 'working…' : l.state === 'failed' ? `failed: ${l.error ?? 'Could not deliver'}` : l.state}`),
-      l.state === 'failed' ? h('p', {}, 'Open in the Claude app') : null)));
+    log.replaceChildren(...lines.map(l => {
+      const state = l.state === 'working' ? l.error ?? 'working…' : l.state === 'failed' ? `failed: ${l.error ?? 'Could not deliver'}` : l.state;
+      const hint = leadRecoveryHint(l.path, l.transport ?? lead?.leadStatus?.transport);
+      const showHint = l.state === 'failed' && !l.error?.toLowerCase().endsWith(hint.toLowerCase());
+      return h('article.talk-line', { class: l.role }, h('b', {}, l.role === 'assistant' ? lead!.title : l.from ?? 'You'),
+        h('p', {}, l.text), h('small', {}, `${new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${state}`),
+        showHint ? h('p', {}, hint) : null);
+    }));
     log.scrollTop = log.scrollHeight;
     const can = !!lead && !!view && (view.mine || view.manager);
     form.hidden = !can; text.disabled = send.disabled = !can || !!(view?.mine && lines.some(l => l.role === 'user' && !['failed', 'replied'].includes(l.state)));

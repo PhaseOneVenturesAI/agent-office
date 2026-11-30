@@ -28,10 +28,10 @@ export class LiveActivity {
     let lead = this.leads.get(key);
     if (!lead) {
       if (this.leads.size >= 109) return; // 12 × (CEO + 8 departments), plus Cofounder.
-      lead = { target, identity: { schema: 1, event: 'SessionStart', sessionId: event.sessionId, appSession: event.appSession }, last: -Infinity, touched: now, helpers: new Map() }; this.leads.set(key, lead);
+      lead = { target, identity: { schema: 1, event: 'SessionStart', sessionId: event.sessionId, appSession: event.appSession, cwd: event.cwd }, last: -Infinity, touched: now, helpers: new Map() }; this.leads.set(key, lead);
     }
     if (lead.identity.sessionId !== event.sessionId) { lead.helpers.clear(); lead.doing = undefined; }
-    lead.identity = { schema: 1, event: 'SessionStart', sessionId: event.sessionId, appSession: event.appSession };
+    lead.identity = { schema: 1, event: 'SessionStart', sessionId: event.sessionId, appSession: event.appSession, cwd: event.cwd };
     lead.touched = now;
     // A finished turn ends the tool line; background sub-agents keep running until SubagentStop or the TTL.
     if (event.event === 'Stop') lead.doing = undefined;

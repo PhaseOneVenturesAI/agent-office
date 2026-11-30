@@ -75,11 +75,11 @@ export class PitchRoom {
     const image = piece.images[index] ?? piece.image;
     if (image) {
       const generation = this.generation;
-      new THREE.TextureLoader().load(pitchImageUrl(view.cubbyId, image.hash), texture => {
+      new THREE.TextureLoader().load(pitchImageUrl(view.publicationId, image.hash), texture => {
         if (generation !== this.generation) { texture.dispose(); return; }
         this.textures.add(texture); texture.colorSpace = THREE.SRGBColorSpace;
         material.map = texture; material.color.set('white'); material.needsUpdate = true;
       }, undefined, () => {});
-    } else group.add(this.label(piece.kind === 'video' ? '▶ opens on your computer' : 'Preview coming soon', 0, 0, 0.02, 0, width * 0.95));
+    } else { const label = this.label(piece.kind === 'video' ? '▶ opens on your computer' : 'Preview coming soon', 0, 0, 0.02, 0, width * 0.95); label.name = 'pitch-placeholder'; group.add(label); }
   }
 }

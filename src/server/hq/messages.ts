@@ -2,13 +2,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { privateJSON } from './talk.js';
 import { randomUUID } from 'node:crypto';
-import type { HQLead, HQMessage, HQPassMessage } from '../../shared/protocol/hq.js';
-import { managerMessageText, HQ_MESSAGE_CAP } from '../../shared/protocol/hq.js';
+import type { HQLead, HQMessage } from '../../shared/protocol/hq.js';
+import { HQ_MESSAGE_CAP } from '../../shared/protocol/hq.js';
 import type { Ctx } from '../office/context.js';
 import type { Client } from '../office/client.js';
-import { ownerFingerprint, verifyOwner } from '../cubbies/wire.js';
 import { hqAccess, leadsFor } from './leads.js';
-import { cubbiesChanged } from '../ws/handlers/cubbies.js';
+import { hqChanged } from './views.js';
 
 export const MESSAGE_TTL = 24 * 60 * 60 * 1000;
 type Held = HQMessage & { managerId: string; owner: string };
@@ -72,53 +71,32 @@ export function messages(ctx: Ctx) {
 }
 function accessOnHQ(ctx: Ctx, c: Client) {
   const access = hqAccess(ctx, c);
-  if (!access || (!ctx.hq.is(ctx.floorOf(c)?.id) && !ctx.hq.mac?.owner())) throw Error('Messages are available on HQ only');
+  if (!access || (!ctx.hq.is(ctx.floorOf(c)?.id) && (!access.mine || !ctx.hq.mac?.owner()))) throw Error('Messages are available on HQ only');
   return access;
 }
 export function sendManagerMessage(ctx: Ctx, c: Client, leadId: string, text: unknown) {
   const access = accessOnHQ(ctx, c);
   if (access.mine) throw Error('Only HQ managers can send a held message');
   const lead = leadsFor(ctx, access.owner, false).find(l => l.id === leadId);
-  if (!lead || (!lead.mac && (!lead.cubby?.interior || !lead.floorId))) throw Error('No connected HQ lead');
+  if (!lead) throw Error('No connected HQ lead');
   const item = messages(ctx).send(access.owner, c.accountId!, ctx.accounts.get(c.accountId!)!.name, leadId, text);
   // No connector call: expiry only republishes the private projections.
   const timer = setTimeout(() => {
-    messages(ctx).sweep(); cubbiesChanged(ctx);
+    messages(ctx).sweep(); hqChanged(ctx);
     setTimeout(() => { messages(ctx).sweep(); }, MESSAGE_TTL).unref();
   }, MESSAGE_TTL); timer.unref();
-  cubbiesChanged(ctx); return item;
+  hqChanged(ctx); return item;
 }
 export function declineManagerMessage(ctx: Ctx, c: Client, id: string) {
   const access = accessOnHQ(ctx, c);
   if (!access.mine) throw Error('Only the owner can decide');
-  messages(ctx).decide(id, access.owner, 'declined'); cubbiesChanged(ctx);
+  messages(ctx).decide(id, access.owner, 'declined'); hqChanged(ctx);
 }
-export function passManagerMessage(ctx: Ctx, c: Client, msg: HQPassMessage) {
-  const access = accessOnHQ(ctx, c);
-  if (!access.mine) throw Error('Only the owner can decide');
-  const item = messages(ctx).waiting(msg.hqMessageId, access.owner);
-  const lead = leadsFor(ctx, access.owner, true).find(l => l.id === item.lead);
-  const it = lead?.cubby?.interior;
-  if (!lead?.floorId || !it?.computerId || lead.cubby?.id !== msg.id) throw Error('No connected HQ lead');
-  const text = managerMessageText(item);
-  let trusted = false;
-  try { trusted = !!it.ownerDevices?.some(d => d.fingerprint === ownerFingerprint(msg.ownerPublicKey)); } catch { /* Reject malformed keys. */ }
-  if (!trusted || msg.requestId !== item.id || msg.text !== text || !Number.isSafeInteger(msg.at) || Math.abs(Date.now() - msg.at) > 60_000 ||
-    !verifyOwner(msg.ownerPublicKey, { ...msg, cubbyId: msg.id, floorId: lead.floorId, computerId: it.computerId })) throw Error('Use your trusted device to pass on this message');
-  // Ordinary owner chat, still verified independently by the connector. No HQ fields cross inward.
-  ctx.cubbies.chat(lead.floorId, c.accountId!, msg.id, { text, requestId: msg.requestId, at: msg.at, ownerSig: msg.ownerSig });
-  messages(ctx).decide(item.id, access.owner, 'passed'); cubbiesChanged(ctx);
-}
-export function messageLeads(ctx: Ctx, c: Client, owner: string, leads: HQLead[], onHQ: boolean): HQLead[] {
+export function messageLeads(ctx: Ctx, c: Client, owner: string, leads: HQLead[]): HQLead[] {
   return leads.map(lead => {
-    const items = messages(ctx).visible(owner, c.accountId!, lead.id);
-    if (onHQ) return { ...lead, messages: items };
-    if (!ctx.hq.owns(c.accountId)) return lead;
-    const waiting = items.filter(i => i.state === 'waiting');
-    return { ...lead, messageBadge: messageBadge(waiting) };
+    const ids = lead.departmentIndex === undefined && lead.floorId
+      ? [lead.id, ...ctx.ownerAppearance.messageLeads(owner, lead.floorId)]
+      : [lead.id];
+    return { ...lead, messages: ids.flatMap(id => messages(ctx).visible(owner, c.accountId!, id)) };
   });
-}
-export function messageBadge(items: HQMessage[]) {
-  const waiting = items.filter(i => i.state === 'waiting');
-  return waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'message' : 'messages'} from ${[...new Set(waiting.map(i => i.manager))].join(', ')}` : undefined;
 }

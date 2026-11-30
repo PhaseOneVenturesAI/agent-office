@@ -68,7 +68,7 @@ async function shots(name) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     // Reuse production decluttering, and assert it has actually prevented helper/lead plate overlaps.
     assert.equal(await page.evaluate(async prefix => {
-      const { screenBox, overlaps } = await import('/features/cubbies/personal-agents/declutter.ts');
+      const { screenBox, overlaps } = await import('/world/personal-agents/declutter.ts');
       const scene = window.__office.scene, camera = window.__audit.ctx.camera, leads = [], helpers = [];
       scene.traverseVisible(o => {
         const p = o.getObjectByName('personal-nameplate');

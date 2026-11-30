@@ -6,7 +6,8 @@ import type { Net } from '../net';
 import { store } from '../state';
 import { h, openModal, timeAgo, toast, type Modal } from './dom';
 import { confirmDialog } from './prompt';
-import { openNewProject } from '../features/drafts/ui-new';
+import '../features/drafts/ui.css';
+import { openStudio } from '../shared/studio/actions';
 
 // The elevator's panel: a button for every floor (every project), and "add a project", which clones
 // one of the repositories the office's gh login can see and makes it a new floor. The first time
@@ -391,7 +392,7 @@ export function openElevator(opts: ElevatorOptions): void {
   const newProject = h('button.btn.new-project', { type: 'button' }, '✨ New project');
   newProject.addEventListener('click', () => {
     modal.close();
-    openNewProject(net);
+    openStudio(net, 'new');
   });
   const showNewProject = () => newProject.classList.toggle('hidden', !store.drafts.canStart);
   showNewProject();

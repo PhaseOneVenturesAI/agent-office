@@ -1,4 +1,3 @@
-import type { CubbiesState } from './cubbies.js';
 import type { DraftsState } from './drafts.js';
 // The building: its floors, going between them, and what each floor holds.
 
@@ -36,8 +35,10 @@ export interface ProjectInfo {
 export interface FloorInfo {
   hq?: { ownerName: string; mine: boolean };
   id: string;
-  /** The repository's name, or the folder's when it isn't on GitHub. */
+  /** The floor's display name. */
   name: string;
+  /** The saved floor name, when a linked title overrides it. */
+  storedName?: string;
   /** owner/name on GitHub. */
   repo?: string;
   /** Its checkout on the office's machine. */
@@ -65,9 +66,9 @@ export interface FloorInfo {
   people: number;
   /** How many rows its back office is built out (see WING), for the building's outside. */
   wing: number;
-  /** One of your draft floors (cubbies step 2): only ever in its owner's list. */
+  /** One of your draft floors: only ever in its owner's list. */
   draft?: true;
-  /** Kicked off from a draft recently (cubbies step 3): the elevator shows a "New" badge. */
+  /** Kicked off from a draft recently: the elevator shows a "New" badge. */
   isNew?: true;
 }
 
@@ -105,7 +106,6 @@ export interface RepoChoice {
 
 export interface FloorView {
   hq?: import('./hq.js').HQView;
-  cubbies: CubbiesState;
   pitch?: import('./pitch.js').PitchView;
   drafts: DraftsState;
   /** The floor you're on; null while the building has none. */

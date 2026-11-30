@@ -56,7 +56,10 @@ export function renderWorkers(onOpen: (id: string) => void) {
       ),
     );
   }
-  if (!workers.length) ul.append(h('li.empty', {}, 'Walk up to a desk and press E to hire one'));
+  if (!workers.length) {
+    const text = store.currentFloor()?.hq ? 'No workers here.' : 'Walk up to a desk and press E to hire one';
+    ul.append(h('li.empty', {}, text));
+  }
   // The count is the workers hired onto desks and bean bags (and a meeting's table): the board agents
   // standing at the Issues, PR and queue kiosks are listed but aren't counted.
   const hired = workers.filter((w) => !DESK_BY_ID.get(w.deskId)?.station).length;

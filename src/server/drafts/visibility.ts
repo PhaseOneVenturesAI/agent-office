@@ -17,6 +17,6 @@ export function visibleMessage(ctx: Ctx, c: Client, msg: ServerMsg): ServerMsg {
 /** Draft work runs on the owner's computer. These server execution entrances stay closed. */
 export function draftExecution(ctx: Ctx, c: Client, type: string): boolean {
   if (!['worker.spawn', 'station.prompt', 'meeting.start', 'queue.add', 'queue.retry', 'queue.limit'].includes(type) || !ctx.floorOf(c)?.def.draft) return false;
-  ctx.warn(c, 'Draft work runs on your computer. Set up your cubby at the studio table to work with your lead');
+  ctx.warn(c, 'Draft work runs on your computer. Talk to your linked lead at the Studio table');
   return true;
 }

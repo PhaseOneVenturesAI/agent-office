@@ -1,4 +1,5 @@
 import { LIMITS_PROVIDERS, type LimitsProvider, type PlanWindow } from '../../shared/protocol';
+import { MAC_LIMITS_STALE_MS, type MacPlanLimits } from '../../shared/protocol/mac-limits';
 import { store } from '../state';
 import { $, h } from './dom';
 import { panelHide } from './menu';
@@ -84,16 +85,53 @@ function tabs(shown: LimitsProvider, avail: LimitsProvider[]): HTMLElement | nul
 export function renderLimits() {
   const all = store.limits;
   const el = $('limits');
-  // Only providers with numbers get a tab; the meter shows the remembered one, else the first.
-  const avail = LIMITS_PROVIDERS.filter((p) => (all[p]?.windows.length ?? 0) > 0);
+  // A Mac read error still gets a tab so the owner can see it.
+  const mac = store.macLimits;
+  const avail = LIMITS_PROVIDERS.filter(p => all[p]?.windows.length || mac.some(row => row.provider === p));
   const pick = remembered();
   const shown = pick && avail.includes(pick) ? pick : avail[0];
   el.classList.toggle('hidden', !shown);
   if (!shown) return;
-  const s = all[shown]!;
+  const office = all[shown];
   const now = Date.now();
-  const plan = s.plan ? s.plan.charAt(0).toUpperCase() + s.plan.slice(1) : '';
+  const accounts = mac.filter(row => row.provider === shown);
+  const plan = planBadge(office?.plan);
+  const title = h('h3', {}, `${NAMES[shown]} limits`, accounts.length ? null : plan, panelHide('limits'));
   const toggle = tabs(shown, avail);
-  el.replaceChildren(h('h3', {}, `${NAMES[shown]} limits`, plan ? h('span.plan', {}, plan) : null, panelHide('limits')), ...(toggle ? [toggle] : []), ...s.windows.flatMap((w) => windowRow(w, now)));
-  if (now - s.at > STALE_MS) el.append(h('div.row.muted', {}, `As of ${new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`));
+  el.replaceChildren(title, ...(toggle ? [toggle] : []));
+  if (accounts.length) {
+    const list = h('div.limit-accounts', {}, ...accounts.map(row => macAccount(row, now)));
+    if (office?.windows.length) {
+      list.append(h('article.limit-account', {},
+        h('div.row', {}, h('strong', {}, 'Office'), plan),
+        ...office.windows.flatMap(w => windowRow(w, now)),
+        officeAge(office.at, now),
+      ));
+    }
+    el.append(list);
+  } else if (office) {
+    el.append(...office.windows.flatMap(w => windowRow(w, now)));
+    const age = officeAge(office.at, now);
+    if (age) el.append(age);
+  }
+}
+
+function planBadge(plan?: string) {
+  return plan ? h('span.plan', {}, plan.charAt(0).toUpperCase() + plan.slice(1)) : null;
+}
+
+function officeAge(at: number, now: number) {
+  return now - at > STALE_MS
+    ? h('div.row.muted', {}, `As of ${new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`)
+    : null;
+}
+
+function macAccount(row: MacPlanLimits, now: number) {
+  const name = [NAMES[row.provider], row.account].filter(Boolean).join(' · ');
+  return h('article.limit-account', {},
+    h('div.row', {}, h('strong.what', { title: name }, name), planBadge(row.plan)),
+    ...row.windows.flatMap(w => windowRow(w, now)),
+    row.error ? h('div.muted', {}, 'Mac read unavailable') : null,
+    row.windows.length && now - row.at >= MAC_LIMITS_STALE_MS ? h('div.muted', {}, 'Stale · last read from Mac') : null,
+  );
 }

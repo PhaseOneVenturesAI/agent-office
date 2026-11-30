@@ -1,6 +1,6 @@
 // A draft floor in a real browser: the actual main.ts, office, renderer and PlayerController, with the
 // drafts feature installed by main.ts and fixtures served through the client's own message path (a
-// routed WebSocket), no server. Synthetic draft, cubby and helpers only. Whole-floor screenshots at
+// routed WebSocket), no server. Synthetic draft and linked Studio results. Whole-floor screenshots at
 // desktop (1440×1000) and phone (390×844) go to OFFICE_DRAFTS_OUTPUT (default .paradev/shots-drafts).
 //
 //   node tests/drafts-ui.mjs
@@ -22,21 +22,13 @@ const sent = [];
 let socket = null;
 page.on('pageerror', (e) => errors.push(e.message));
 
-const look = { skin: 2, hair: 4, style: 1 };
-const agents = [
-  { id: 'lead', tool: 'Claude', role: 'lead', task: 'Lead', branch: 'main', status: 'working' },
-  { id: 'd1', tool: 'Claude', role: 'builder', task: 'Checkout screens', branch: 'draft/screens', status: 'working', designer: true },
-];
-const cubbies = { enabled: true, floorId: 'draft-1', setupAllowed: true, cubbies: [
-  { id: 'cub-me', slot: 0, ownerName: 'Jordan Fixture', mine: true, lamp: 'working', working: 1, interior: { computerId: 'fixture-computer', computerName: 'Mac mini', leadName: 'Nova', look, agents, plan: [], needsYou: [], chat: [], observedAt: 1 } },
-] };
 const boards = {
   decisions: ['Audience: busy parents', 'Problem: too many group chats', 'One shared family calendar', 'Must work on a phone first', 'Needs you: free or paid?'],
   plan: ['Approve the brand direction', 'Draw the five core screens', 'Turn the screens into a spec', 'Kick off and build'],
   screens: [{ title: 'Home', status: 'approved' }, { title: 'Calendar', status: 'review' }, { title: 'Add event', status: 'sketch' }, { title: 'Family', status: 'sketch' }],
   brand: { name: 'Kindly', tagline: 'Your family’s week, in one calm place', colors: ['#ef476f', '#ffd166', '#06d6a0', '#118ab2', '#2b2d42'] },
 };
-const here = (extra = {}) => ({ id: 'draft-1', name: 'Kindly', createdAt: 1, cubbyId: 'cub-me', leadName: 'Nova', online: true, boards, designers: 1, ...extra });
+const here = (extra = {}) => ({ id: 'draft-1', name: 'Kindly', createdAt: 1, leadName: 'Nova', online: true, boards, ...extra });
 const drafts = (h) => ({ enabled: true, canStart: true, ...(h ? { here: h } : {}) });
 const push = (m) => socket.send(JSON.stringify(m));
 
@@ -61,7 +53,7 @@ try {
   await page.route('**/api/whoami', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ me: { admin: false, account: { id: 'acct-jordan', name: 'Jordan Fixture', role: 'member' } } }) }));
   await page.route('**/main.ts*', async (r) => {
     const response = await r.fetch();
-    const body = (await response.text()) + '\nwindow.__audit = { ctx, core, parts };\n';
+    const body = (await response.text()).replace('installDrafts(ctx,', 'const __drafts = installDrafts(ctx,') + '\nwindow.__audit = { ctx, core, parts, drafts: __drafts };\n';
     await r.fulfill({ response, body });
   });
   await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
@@ -71,7 +63,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?3d=1`);
   await page.waitForFunction(() => window.__audit && window.__office?.net.up);
 
-  const baseline = await page.evaluate(() => {
+  await page.evaluate(() => {
     const a = window.__audit, o = window.__office, s = o.store;
     s.floor = 'draft-1'; s.you = 'fixture-self';
     s.project = { name: 'Kindly', dir: '/fixture', branch: 'main', agentProviders: ['claude'], defaultProvider: 'claude' };
@@ -105,14 +97,6 @@ try {
     };
   });
 
-  const hallLights = () => page.evaluate(() => {
-    const a = window.__audit, lights = [], bulbs = [];
-    for (const root of [a.ctx.office.cubbyHall.group, a.parts.cubbies.group]) root.traverse(o => {
-      if (o.isPointLight && o.visible) lights.push(o.intensity);
-      if (o.userData.interiorBulb) bulbs.push(o.material.emissiveIntensity);
-    });
-    return { lights, bulbs };
-  });
   // ---- Not a draft: nothing changes. ----
   await page.evaluate(() => {
     const s = window.__office.store;
@@ -122,35 +106,49 @@ try {
     ];
     s.emit('floors');
   });
-  push({ t: 'cubbies', state: cubbies });
   push({ t: 'drafts', state: drafts(null) });
   await page.waitForTimeout(400);
   await page.evaluate(() => window.__office.sky.show({ hour: 21, weather: 'clear' }));
   await page.waitForTimeout(400);
-  const hallBefore = await hallLights();
-  assert.equal(hallBefore.lights.length, 4);
-  assert.equal(hallBefore.bulbs.length, 11, 'seven pendants and four desk bulbs');
   const before = await state();
   assert.equal(before.shown, false);
   assert.equal(before.whiteboard, true);
   assert.ok(before.idle.every(Boolean));
+
+  // The west wall fills the former doorway and keeps the adjacent window.
+  const westWall = await page.evaluate(async root => {
+    const { FLOOR } = await import('/@fs/' + root + '/src/shared/layout.ts');
+    const { Raycaster, Vector3 } = await import('/@id/three').catch(() => import('/node_modules/three/build/three.module.js'));
+    const { office, scene } = window.__office;
+    scene.updateMatrixWorld(true);
+    const walls = [];
+    office.group.traverseVisible(o => { if (o.userData.wall) walls.push(o); });
+    const hit = z => new Raycaster(new Vector3(FLOOR.minX + 1, 1.7, z), new Vector3(-1, 0, 0), 0, 2).intersectObjects(walls, false).length > 0;
+    const solid = [-12.2, -11.6, -11].every(hit);
+    const adjacentWindow = !hit(-9);
+    const collision = office.colliders.some(c => c.minX < FLOOR.minX && c.maxX >= FLOOR.minX && c.minZ < -11.6 && c.maxZ > -11.6 && c.top > 2.4);
+    return { solid, adjacentWindow, collision, formerHall: !!scene.getObjectByName('cubbies') };
+  }, root);
+  assert.deepEqual(westWall, { solid: true, adjacentWindow: true, collision: true, formerHall: false });
+  await page.evaluate(() => window.__office.sky.show({ hour: 12, weather: 'clear' }));
+  await stand(-12.6, -9.8, toward(-12.6, -9.8, -18, -10.2), 0.05);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/project-floor-west-wall.png` });
+  await page.evaluate(() => window.__office.sky.show({ hour: 21, weather: 'clear' }));
+  await page.waitForTimeout(400);
 
   // ---- Your draft: lights off, covers on, boards swapped. ----
   await stand(8.3, -10.3, toward(8.3, -10.3, 9.8, -7.3), 0.12);
   push({ t: 'drafts', state: drafts(here()) });
   await page.waitForTimeout(1800);
   const on = await state();
-  const hallDimmed = await hallLights();
-  assert.equal(hallDimmed.lights.length, hallBefore.lights.length);
-  hallDimmed.lights.forEach((n, i) => assert.ok(n < hallBefore.lights[i] * 0.4, `hall light ${i} dims`));
-  hallDimmed.bulbs.forEach((n, i) => assert.ok(n < hallBefore.bulbs[i] * 0.4, `hall bulb ${i} dims`));
   assert.equal(on.shown, true);
   assert.equal(on.whiteboard, false);
   assert.ok(on.off > before.off, 'boards, TV, whiteboard, pod desks and kiosks are off');
   for (const k of ['issues', 'pulls', 'queue', 'station', 'tv', 'whiteboard', 'desk']) assert.ok(on.offKinds.includes(k), `${k} is off`);
   assert.ok(on.idle.every((v) => !v), 'board agents hidden');
   assert.ok(on.hemi < before.hemi * 0.4, `lights down (${before.hemi} → ${on.hemi})`);
-  assert.equal(on.podsHidden, 12, 'three pods covered, one uncovered');
+  assert.equal(on.podsHidden, 16, 'all four pods covered');
   assert.equal(on.colliders, before.colliders, 'the whiteboard swapped for the studio table');
 
   // Arriving: the lead at the doors with its greeting.
@@ -161,7 +159,6 @@ try {
     return bubble;
   });
   assert.equal(greet, true, 'the lead has its tags and bubble');
-  console.error('LIGHTS', JSON.stringify(await page.evaluate(() => { const L = []; window.__office.scene.traverse((o) => { if (o.isLight) L.push([o.type, +o.intensity.toFixed(3), o.visible]); }); return L; })));
   await shot('01-arrive-lead-greets', () => stand(8.0, -10.35, toward(8.0, -10.35, 9.8, -7.3), 0.2));
 
   // A draft stays readable at night; measure the rendered pixels, not just the light settings.
@@ -188,15 +185,15 @@ try {
     const a = window.__audit;
     const its = a.ctx.usables.lists().flat();
     const text = (it) => a.ctx.interactions.hint(it).parts.map((p) => (typeof p === 'string' ? p : p.textContent)).join(' ');
-    return { lead: text(its.find((it) => it.kind === 'draftlead')), table: text(its.find((it) => it.kind === 'studiotable')) };
+    return { lead: text(a.drafts.scene.leadIt), table: text(a.drafts.scene.table) };
   });
-  assert.match(hints.lead, /Nova.*E.*Talk to Nova/);
-  assert.match(hints.table, /Studio table.*E.*Talk to Nova/);
+  assert.match(hints.lead, /Nova.*Start a New project/);
+  assert.match(hints.table, /Studio table.*E.*About this draft/);
 
   // Walk on past: the lead goes over to the studio table.
   await stand(3.2, 8.5, toward(3.2, 8.5, 2.6, -4), -0.14);
   await page.waitForTimeout(4500);
-  const leadAt = await page.evaluate(() => { const it = window.__audit.ctx.usables.lists().flat().find((x) => x.kind === 'draftlead'); return { x: it.x, z: it.z }; });
+  const leadAt = await page.evaluate(() => { const it = window.__audit.drafts.scene.leadIt; return { x: it.x, z: it.z }; });
   assert.ok(Math.hypot(leadAt.x - 6.3, leadAt.z - -6.6) < 0.2, `the lead waits by the table (${JSON.stringify(leadAt)})`);
   await shot('02-dark-floor-studio-table', () => stand(3.2, 8.5, toward(3.2, 8.5, 5.2, -5.4), -0.12));
 
@@ -206,35 +203,29 @@ try {
   // The brand wall, where the TV is.
   await stand(7.5, 0, -Math.PI / 2, 0.08);
   await shot('04-brand-wall');
-  // One pod uncovered, a designer at it.
-  await stand(-1.3, -1.1, toward(-1.3, -1.1, -2.2, -4.6), -0.12);
-  await shot('05-pod-uncovered-designer');
-
   // Empty boards say what to expect.
-  push({ t: 'drafts', state: drafts(here({ boards: { decisions: [], plan: [], screens: [], brand: { colors: [] } }, designers: 0 })) });
+  push({ t: 'drafts', state: drafts(here({ boards: { decisions: [], plan: [], screens: [], brand: { colors: [] } } })) });
   await page.waitForTimeout(400);
   await stand(-4, 3.5, 0, 0.12);
   await shot('06-boards-empty');
-  assert.equal((await state()).podsHidden, 16, 'no designers: every pod covered');
+  assert.equal((await state()).podsHidden, 16, 'every pod stays covered');
 
-  // No cubby yet: E at the studio table is Set up (slot 0).
-  push({ t: 'drafts', state: drafts(here({ cubbyId: undefined })) });
+  // An old draft explains migration instead of offering Set up.
+  push({ t: 'drafts', state: drafts(here()) });
   await page.waitForTimeout(200);
   const setupHint = await page.evaluate(() => {
     const a = window.__audit;
-    const it = a.ctx.usables.lists().flat().find((x) => x.kind === 'studiotable');
+    const it = a.drafts.scene.table;
     const t = a.ctx.interactions.hint(it).parts.map((p) => (typeof p === 'string' ? p : p.textContent)).join(' ');
     a.ctx.interactions.use(it, 'E', null);
     return t;
   });
-  assert.match(setupHint, /Studio table.*E.*Set up/);
-  await page.waitForSelector('.cubby-setup');
-  await page.locator('.cubby-setup button[type="submit"]').click();
+  assert.match(setupHint, /Studio table.*E.*About this draft/);
   await page.waitForTimeout(150);
-  const setup = sent.filter((m) => m.t === 'cubbies.setup');
-  assert.equal(setup.length, 1);
-  assert.equal(setup[0].slot, 0);
-  await page.keyboard.press('Escape');
+  assert.match(await page.locator('.modal').innerText(), /This draft predates the Mac Studio; start a New project/);
+  await shot('08-legacy-studio-notice');
+  await page.locator('.modal button.close').click();
+  await page.waitForFunction(() => window.__office.player.hasMouse);
   push({ t: 'drafts', state: drafts(here()) });
 
   // ---- The elevator: your draft's row, and New project. ----
@@ -251,33 +242,16 @@ try {
   await page.waitForSelector('.modal.elevator');
   assert.match(await page.locator('.floor-btn.draft').innerText(), /Kindly[\s\S]*draft[\s\S]*Only you/);
   await shot('07-elevator-draft-row');
-  await page.locator('.elevator .new-project').click();
-  await page.waitForSelector('.modal.draft-new');
-  assert.equal(await page.locator('.modal.draft-new .btn.close').count(), 1, 'the panel has its ✕');
-  await page.fill('.draft-new input', 'Plimbo Studio');
-  await shot('08-new-project-panel');
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(100);
-  assert.equal(await page.locator('.modal').count(), 0, 'Esc closes it');
-  await page.waitForFunction(() => window.__office.player.hasMouse, null, { timeout: 2000 });
-  // ✕ too, straight back to mouse-look.
-  await page.evaluate(async () => { const { openNewProject } = await import('/features/drafts/ui-new.ts'); openNewProject(window.__audit.parts.net); });
-  await page.locator('.draft-new .btn.close').click();
-  await page.waitForFunction(() => window.__office.player.hasMouse, null, { timeout: 2000 });
-  // Sending it, and riding to it once it's made.
-  await page.evaluate(async () => { const { openNewProject } = await import('/features/drafts/ui-new.ts'); openNewProject(window.__audit.parts.net); });
-  await page.fill('.draft-new input', '  Plimbo   Studio ');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(150);
-  const made = sent.filter((m) => m.t === 'drafts.new');
-  assert.deepEqual(made.map((m) => m.name), ['Plimbo Studio']);
+  await page.waitForFunction(() => window.__office.player.hasMouse);
+  // New project and its Mac Studio form are covered by studio-ui. Keep the shared arrival checks.
   await page.evaluate(() => {
     const s = window.__office.store;
     s.floors.push({ id: 'draft-2', name: 'Plimbo Studio', dir: '/fixture/plimbo', workers: 0, people: 1, busy: 0, waiting: 0, palette: 2, draft: true });
     s.emit('floors');
   });
   await stand(12, -2, 0, 0);
-  push({ t: 'drafts.made', floorId: 'draft-2' });
+  push({ t: 'project.result', id: 'new-fixture', ok: true, detail: 'Studio ready', floorId: 'draft-2' });
   await page.waitForTimeout(200);
   const trip = await page.evaluate(() => window.__audit.core.trip?.floor ?? null);
   assert.equal(trip, 'draft-2', 'rides to the new draft');
@@ -290,13 +264,13 @@ try {
   await arrive();
   await page.waitForTimeout(500);
 
-  // Old servers sent drafts.made then arrived immediately. Also settle after the fade starts,
+  // A successful Studio result can arrive just before the server changes the floor. Also settle after the fade starts,
   // before the inner callback can move the player or request a floor we're already on.
   for (const afterFade of [false, true]) {
     await page.evaluate(() => { const s = window.__office.store; s.floor = 'draft-1'; s.emit('floor'); });
     await stand(8.5, -11.8, 0, 0);
     const sentBefore = sent.length;
-    push({ t: 'drafts.made', floorId: 'draft-2' });
+    push({ t: 'project.result', id: 'new-fixture', ok: true, detail: 'Studio ready', floorId: 'draft-2' });
     await page.waitForFunction(() => window.__audit.core.trip?.floor === 'draft-2');
     if (afterFade) await page.waitForFunction(() => document.getElementById('fade').classList.contains('on'));
     await arrive();
@@ -313,10 +287,10 @@ try {
     assert.equal(arrived.fade, false, `early arrival does not leave a black screen (afterFade=${afterFade})`);
     assert.equal(arrived.trip, null);
     assert.equal(arrived.enabled, true);
-    assert.ok(Math.hypot(arrived.x - 3, arrived.z - 6) < 0.1, 'settled ride does not move the player');
+    assert.ok(Math.hypot(arrived.x - 3, arrived.z - 6) < 0.1, `settled ride does not move the player (${JSON.stringify(arrived)})`);
     assert.equal(sent.slice(sentBefore).filter((m) => m.t === 'floor.go' && m.floor === 'draft-2').length, 0, 'settled ride does not request the current floor');
   }
-  push({ t: 'drafts.made', floorId: 'draft-2' });
+  push({ t: 'project.result', id: 'new-fixture', ok: true, detail: 'Studio ready', floorId: 'draft-2' });
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => window.__audit.core.trip), null, 'already on the new draft: no ride');
   await shot('10-arrival-recovered');
@@ -329,9 +303,6 @@ try {
   push({ t: 'drafts', state: drafts(null) });
   await page.waitForTimeout(1800);
   const after = await state();
-  const hallRestored = await hallLights();
-  hallRestored.lights.forEach((n, i) => assert.ok(Math.abs(n - hallBefore.lights[i]) < 0.05, `hall light ${i} restored`));
-  hallRestored.bulbs.forEach((n, i) => assert.ok(Math.abs(n - hallBefore.bulbs[i]) < 0.02, `hall bulb ${i} restored`));
   assert.equal(after.shown, false);
   assert.equal(after.whiteboard, true);
   assert.deepEqual(after.offIds, before.offIds);
@@ -341,7 +312,7 @@ try {
   assert.ok(Math.abs(after.hemi - before.hemi) < 0.05, `lights back (${before.hemi} → ${after.hemi})`);
 
   assert.deepEqual(errors, []);
-  const report = { out, hallBefore, hallDimmed, hallRestored, before, on, night, hints, after, sentTypes: [...new Set(sent.map((m) => m.t))], errors, browser: browser.version() };
+  const report = { out, before, on, night, hints, after, sentTypes: [...new Set(sent.map((m) => m.t))], errors, browser: browser.version() };
   writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally {

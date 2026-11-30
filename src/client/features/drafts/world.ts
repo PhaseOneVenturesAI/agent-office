@@ -1,19 +1,15 @@
-import { PersonalPerson } from '../cubbies/personal-agents/person';
-import type { OwnerColor, PersonalRole } from '../../../shared/personal-agents/appearance';
+import { PersonalPerson } from '../../world/personal-agents/person';
+import type { OwnerColor } from '../../../shared/personal-agents/appearance';
 // What a draft floor puts in the office: a pale sheet over each covered pod of desks, the studio table
 // where the whiteboard stands with its one warm lamp over it, the panels over the boards and the TV
-// (boards.ts), the lead (greeting you at the doors, then by the table) and a designer at each pod a
-// screen-drawing helper has uncovered. Built once; shown only while you're on a draft of yours.
+// (boards.ts), the lead (greeting you at the doors, then by the table). Built once; shown only while you're on a draft of yours.
 
 import * as THREE from 'three';
-import type { Look } from '../../../shared/avatar';
 import { WALL_HEIGHT } from '../../../shared/layout';
 import { AVATAR_COLORS } from '../../state/persist';
-import { Worker } from '../../world/character';
 import { mesh, roundedBox, textSprite, toon } from '../../world/toon';
-import type { Collider, DeskView, Interactable } from '../../world/types';
-import { CREAM, INK, disposeTree, simpleDesk } from '../cubbies/props';
-import { focusedOf, showTags, type Focus } from '../cubbies/focus';
+import type { Collider, Interactable } from '../../world/types';
+import { CREAM, INK, disposeTree, simpleDesk } from '../../world/office/display-props';
 import { DraftBoardsView } from './boards';
 import { LEAD_SPOTS, PODS, STUDIO, type Pod } from './model';
 
@@ -94,11 +90,6 @@ function studioTable(): { group: THREE.Group; sign: THREE.Sprite } {
 const LAMP = 14;
 const easeOut = (k: number) => 1 - (1 - k) * (1 - k);
 
-export interface Designer {
-  name: string;
-  task: string;
-}
-
 export class DraftScene {
   readonly group = new THREE.Group();
   readonly boards = new DraftBoardsView();
@@ -113,13 +104,11 @@ export class DraftScene {
   private bubbleText = '';
   private leadKey = '';
   readonly light: THREE.PointLight;
-  private designers = new Map<string, { worker: Worker; key: string }>();
   private pool: THREE.MeshBasicMaterial;
   private sign: THREE.Sprite;
   /** Each cover's own see-through copies of the sheets' materials while it flies off (see liftCover). */
   private flying = new Map<string, { mesh: THREE.Mesh; own: THREE.Material; copy: THREE.MeshToonMaterial }[]>();
   /** What was showing when everything but the lead was put away for its walk (see onlyLead). */
-  private hidden: { o: THREE.Object3D; was: boolean }[] | null = null;
 
   constructor() {
     this.group.name = 'drafts';
@@ -142,13 +131,11 @@ export class DraftScene {
     this.group.add(this.lead.root);
   }
 
-  /** The lead's name and look (the look from its cubby, when there is one). */
-  setLead(name: string, look: Look | undefined, color: OwnerColor, owner: string, project: string, role: PersonalRole) {
-    const key = `${name}|${look ? `${look.skin},${look.hair},${look.style}` : ''}|${color}|${owner}|${project}|${role}`;
+  setLead(color: OwnerColor, owner: string, project: string) {
+    const key = JSON.stringify([color, owner, project]);
     if (key === this.leadKey) return;
     this.leadKey = key;
-    if (look) this.lead.setLook(look);
-    this.lead.setUniform(owner, project, role, color);
+    this.lead.setUniform(owner, project, 'CEO', color);
     this.lead.setDoing('✨ your lead');
   }
 
@@ -167,59 +154,9 @@ export class DraftScene {
     this.lead.root.add(this.bubble);
   }
 
-  /** A designer at the first desk of each uncovered pod (`desks` gives the office's desk by id). */
-  setDesigners(pods: readonly Pod[], who: readonly Designer[], owner: string, desk: (id: string) => DeskView | undefined) {
-    const want = new Map(pods.map((p, i) => [p.desks[0].id, who[i] ?? { name: 'Designer', task: 'Drawing screens' }]));
-    for (const [id, d] of this.designers) {
-      if (want.has(id)) continue;
-      d.worker.root.removeFromParent();
-      d.worker.dispose();
-      this.designers.delete(id);
-    }
-    for (const [id, w] of want) {
-      let d = this.designers.get(id);
-      if (!d) {
-        const view = desk(id);
-        if (!view) continue;
-        const worker = new Worker(w.name, '#d97757');
-        worker.setStatus('working', false);
-        view.seatAnchor.add(worker.root);
-        d = { worker, key: '' };
-        this.designers.set(id, d);
-      }
-      const key = `${w.name}|${w.task}|${owner}`;
-      if (key !== d.key) {
-        d.key = key;
-        d.worker.setName(w.name);
-        d.worker.setOwner(owner);
-        d.worker.setTask({ name: w.task, summary: 'Draws screens for your ✓' });
-      }
-    }
-  }
-
-  /** Takes every designer away (on leaving the draft). */
-  clearDesigners() {
-    this.setDesigners([], [], '', () => undefined);
-  }
-
-  update(dt: number, t: number, focus?: Focus) {
-    for (const d of this.designers.values()) d.worker.update(dt, t);
-    // Only the designer you're aiming at or standing right by shows its tags: they'd cover the boards.
-    const at = new THREE.Vector3();
-    const all = [...this.designers.values()].map((d) => {
-      d.worker.root.getWorldPosition(at);
-      return { item: d, x: at.x, z: at.z, interact: d.worker.root.userData.interact };
-    });
-    const shown = focusedOf(all, focus);
-    for (const d of this.designers.values()) showTags(d.worker.root, d === shown);
-  }
-
-  // ---- Kickoff (see kickoff.ts) ---------------------------------------------------------------------
-
-  /** The floor's about to change: every cover back on its pod, ready to fly. */
+  /** Prepare independent cover materials for the opening animation. */
   startKickoff() {
     this.resetCovers();
-    // On its way into the cubby hall it's nobody to talk to: the cubby's own lead is.
     this.leadIt.off = true;
     for (const [id, c] of this.covers) {
       const list: { mesh: THREE.Mesh; own: THREE.Material; copy: THREE.MeshToonMaterial }[] = [];
@@ -256,22 +193,8 @@ export class DraftScene {
     this.pool.opacity = k;
   }
 
-  /** Everything but the lead put away (on), or back as it was (off): for its walk once the floor's itself again. */
-  onlyLead(on: boolean) {
-    if (on === !!this.hidden) return;
-    if (!on) {
-      for (const h of this.hidden!) h.o.visible = h.was;
-      this.hidden = null;
-      return;
-    }
-    this.hidden = this.group.children.filter((o) => o !== this.lead.root).map((o) => ({ o, was: o.visible }));
-    for (const h of this.hidden) h.o.visible = false;
-  }
-
-  /** The kickoff's over: the covers, panels and lamp as a draft has them, ready for the next one. */
   endKickoff() {
     this.leadIt.off = false;
-    this.onlyLead(false);
     this.resetCovers();
     this.fadeDraft(1);
   }

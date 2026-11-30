@@ -1,4 +1,4 @@
-import { hqProjects, hqSources } from './sources.js';
+import { hqProjects } from './sources.js';
 import type { Ctx } from '../office/context.js';
 import type { Floor } from '../floor.js';
 import type { ServerMsg } from '../../shared/protocol.js';
@@ -13,16 +13,15 @@ export function hqFloorEmit(ctx: Ctx): Ctx['toFloor'] {
     if (msg.t !== 'gong' || msg.why !== 'merged' || !msg.pr || !ctx.hq?.enabled || ctx.hq.is(floor.id)) return;
     const owner = ownerId(ctx);
     if (!owner) return;
-    const sources = hqSources(ctx, owner);
     const projects = hqProjects(ctx, owner);
-    const project = projects.find(p => projectFloor(p, sources[0]?.floorId, [...ctx.floors.values()].map(f => ({ id: f.id, repo: f.def.repo }))) === floor.id);
+    const project = projects.find(p => projectFloor(p, [...ctx.floors.values()].map(f => ({ id: f.id, repo: f.def.repo }))) === floor.id);
     if (!project) return;
     const key = `${floor.def.repo?.toLowerCase() ?? floor.id}:${msg.pr}`, sent = seen.get(ctx) ?? new Set<string>();
     if (sent.has(key)) return;
     sent.add(key); seen.set(ctx, sent);
     for (const c of ctx.clients.values()) {
       const id = ctx.floorOf(c)?.id;
-      if (id && !c.out && ctx.hq.is(id) && ctx.hq.visible(id, c.accountId)) ctx.sendTo(c, { t: 'hq.gong', project: project.name, pr: msg.pr });
+      if (id && !c.out && ctx.hq.is(id) && ctx.hq.visible(id, c.accountId)) ctx.sendTo(c, { t: 'hq.gong', project: project.name, ...(project.title ? { projectTitle: project.title } : {}), pr: msg.pr });
     }
   };
 }

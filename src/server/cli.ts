@@ -23,10 +23,6 @@ if (argv[0] === 'tunnel') {
   const { tunnelCommand } = await import('./tunnel/index.js');
   process.exit(await tunnelCommand(argv.slice(1)));
 }
-if (argv[0] === 'cubby') {
-  const { cubbyCommand } = await import('./cubbies/local/cli.js');
-  process.exit(await cubbyCommand(argv.slice(1)));
-}
 if (argv[0] === 'link') {
   const { linkCommand } = await import('./link/cli.js');
   process.exit(await linkCommand(argv.slice(1)));

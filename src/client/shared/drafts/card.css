@@ -22,7 +22,6 @@
 .draft-card .dc-fb.failed { opacity: 1; background: #ffc2d1; }
 .draft-card .dc-status { color: var(--ink); background: #fff3bf; border: 2px solid var(--ink); border-radius: 10px; padding: 6px 10px; font-size: 13px; }
 .draft-card .dc-status.asleep { background: #e9ecef; }
-.draft-card .dc-chat { align-self: flex-start; }
 .draft-card .dc-send { display: flex; gap: 8px; align-items: flex-end; }
 .draft-card .dc-send textarea { flex: 1; min-height: 46px; }
 .draft-card .dc-nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
@@ -51,3 +50,4 @@
 .draft-board .dl-meta { display: flex; gap: 6px; align-items: center; }
 .draft-board .dl-chip { font-size: 11px; font-weight: 900; border: 2px solid var(--ink); border-radius: 999px; padding: 0 7px; }
 .draft-board .dl-count { font-size: 12px; font-weight: 900; }
+.draft-card .dc-status, .draft-card .dc-empty, .draft-board .dl-empty { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }

@@ -12,6 +12,7 @@ import WebSocket from 'ws';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import type { ServerMsg } from '../src/shared/protocol.js';
+import { ROOF } from '../src/shared/rooftop.js';
 
 type Office = Awaited<ReturnType<typeof startServer>>;
 type Msg<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;
@@ -267,7 +268,7 @@ test('welcomes a browser and dispatches what it sends', async () => {
   assert.equal(ada?.name, 'Ada');
   assert.equal(ada?.color, '#ff8a5b');
   assert.equal(ada?.floor, floor.id);
-  assert.deepEqual(Object.keys(welcome).slice(-20), ['floor', 'cubbies', 'drafts', 'project', 'workers', 'issues', 'pulls', 'queue', 'decor', 'plan', 'services', 'dog', 'ball', 'cars', 'jail', 'jukebox', 'whiteboard', 'meeting', 'cabinet', 'tv']);
+  assert.deepEqual(Object.keys(welcome).slice(-19), ['floor', 'drafts', 'project', 'workers', 'issues', 'pulls', 'queue', 'decor', 'plan', 'services', 'dog', 'ball', 'cars', 'jail', 'jukebox', 'whiteboard', 'meeting', 'cabinet', 'tv']);
 
   a.send({ t: 'ping', at: 42 });
   const pong = await a.take('pong');
@@ -323,6 +324,34 @@ test('welcomes a browser and dispatches what it sends', async () => {
   await b.close();
   assert.equal((await a.take('peer.leave')).id, bWelcome.you);
   await a.close();
+});
+
+test('WebRTC signaling follows the current floor and ignores 2D browsers', async t => {
+  const a = await Browser.open('?name=Audio'), b = await Browser.open('?name=Video');
+  const lite = await Browser.open('?name=Phone&lite=1');
+  t.after(async () => { await Promise.all([a.close(), b.close(), lite.close()]); });
+  const { you: from, floor } = await a.take('welcome');
+  const { you: to } = await b.take('welcome');
+  const { you: phone } = await lite.take('welcome');
+  const data = { candidate: null };
+
+  a.send({ t: 'rtc', to, data });
+  assert.deepEqual(await b.take('rtc'), { t: 'rtc', from, data });
+  b.send({ t: 'floor.go', floor: ROOF });
+  assert.equal((await b.take('floor.enter')).floor, ROOF);
+  a.send({ t: 'rtc', to, data });
+  a.send({ t: 'rtc', to: phone, data });
+  a.send({ t: 'ping', at: 100 });
+  await a.take('pong');
+  for (const other of [b, lite]) {
+    other.send({ t: 'ping', at: 101 });
+    await other.take('pong');
+    assert.deepEqual(other.pending('rtc'), []);
+  }
+  b.send({ t: 'floor.go', floor });
+  assert.equal((await b.take('floor.enter')).floor, floor);
+  a.send({ t: 'rtc', to, data });
+  assert.deepEqual(await b.take('rtc'), { t: 'rtc', from, data });
 });
 
 test('the toys on a floor, and letting go of them on leaving the floor or the office', async () => {

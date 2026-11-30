@@ -18,9 +18,7 @@ const pitch = { department: 'Marketing', lead: 'Plimbo Marketing lead', status: 
   { id: 'slides', kind: 'slides', title: 'Launch deck', notes: ['The story, one slide at a time.'], images: [meta, { ...meta, hash: 'b'.repeat(64) }] },
   { id: 'ads', kind: 'ads', title: 'Ads', notes: ['One verdict covers this set.'], images: [meta, meta, meta, meta] },
 ] };
-const view = { cubbyId: 'cub-alice', floorId: 'fixture', computerId: 'computer-alice', pitch };
-const cubbies = { enabled: true, floorId: 'fixture', setupAllowed: true, cubbies: [{ id: view.cubbyId, slot: 0, mine: true, ownerName: 'Alice', lamp: 'online', working: 0,
-  interior: { computerId: view.computerId, computerName: 'Mac mini', leadName: pitch.lead, look: { skin: 0, hair: 0, style: 0 }, agents: [], plan: [], needsYou: [], chat: [] } }] };
+const view = { publicationId: 'mac-alice', floorId: 'fixture', computerId: 'computer-alice', pitch };
 let png;
 const push = (page, frame) => sockets.get(page).send(JSON.stringify(frame));
 async function setup(page, owner = true, lite = false) {
@@ -43,12 +41,14 @@ async function setup(page, owner = true, lite = false) {
   await page.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
   await page.route('**/api/whoami', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ me: { admin: false, account: { id: owner ? 'alice' : 'bob', name: owner ? 'Alice' : 'Bob', role: 'member' } } }) }));
   await page.route('**/api/pitch/**', r => r.fulfill({ contentType: 'image/png', body: png }));
+  // The site piece's live wall frame is served locally: no external site calls.
+  await page.route('https://example.com/**', r => r.fulfill({ contentType: 'text/html', body: '<h1>Live site</h1>' }));
   await page.route('**/main.ts*', async r => { const response = await r.fetch(); await r.fulfill({ response, body: (await response.text()) + '\nwindow.__audit = { ctx, core, parts };' }); });
   await page.route('**/lite.ts*', async r => { const response = await r.fetch(); await r.fulfill({ response, body: (await response.text()) + '\nwindow.__lite = { store, net };' }); });
   await page.routeWebSocket(/\/ws(?:\?|$)/, ws => { sockets.set(page, ws); ws.onMessage(raw => {
     const m = JSON.parse(String(raw)); sent.push(m);
     if (m.t === 'pitch.verdict') {
-      assert.equal(m.ownerSig.length, 86);
+      assert.equal(m.ownerSig, undefined);
       // Echo models the computer saving a verified verdict (the full path is tested in pitch.test.ts).
       const p = pitch.pieces.find(p => p.id === m.pieceId);
       p.stamp = { requestId: m.requestId, verdict: m.verdict, note: m.note, at: m.at };
@@ -77,9 +77,7 @@ async function setup(page, owner = true, lite = false) {
     return c.toDataURL('image/png').split(',')[1];
   }), 'base64');
   if (owner) {
-    const fingerprint = await page.evaluate(async () => (await (await import('/shared/cubby/keys.ts')).ownerDeviceKey('Alice')).fingerprint);
-    cubbies.cubbies[0].interior.ownerDevices = [{ fingerprint, label: 'Fixture', addedAt: Date.now() }];
-    push(page, { t: 'cubbies', state: cubbies }); push(page, { t: 'pitch', view });
+    push(page, { t: 'pitch', view });
   } else push(page, { t: 'pitch' });
   await page.waitForTimeout(400);
 }
@@ -174,6 +172,6 @@ try {
   assert.equal(await boardText(page), normalBoard, 'clearing the pitch restores the shared board');
   assert.equal(await boardText(other), normalBoard, 'other account stays unchanged');
   assert.deepEqual(errors, []);
-  writeFileSync(`${out}/results.json`, JSON.stringify({ state, errors, checks: 'owner stations, walk-in dimming, four E reviews, close, signed verdict echo/stamp, slides, non-owner, lite, owner ready/building board, normal second-account board, cleared-board restoration, building restoration' }, null, 2));
+  writeFileSync(`${out}/results.json`, JSON.stringify({ state, errors, checks: 'owner stations, walk-in dimming, four E reviews, close, owner-account verdict echo/stamp, slides, non-owner, lite, owner ready/building board, normal second-account board, cleared-board restoration, building restoration' }, null, 2));
   console.log(`Pitch UI passed; screenshots in ${out}`);
 } finally { await browser.close(); await server.close(); }

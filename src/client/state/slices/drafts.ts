@@ -1,6 +1,8 @@
+import { isOwnerColor } from '../../../shared/personal-agents/appearance';
+import { projectName } from '../../../shared/protocol/studio';
 import type { Slice } from '../store';
 import { syncDraftImages } from '../../shared/drafts/images';
-import { DRAFT_LIMITS, validDraftImageSize, EMPTY_BOARDS, cleanDraftName, type DraftBoards, type DraftFeedback, type DraftIdea, type DraftImage, type DraftScreen, type DraftsState, type DraftView, type Launched } from '../../../shared/protocol/drafts';
+import { DRAFT_LIMITS, validDraftImageSize, EMPTY_BOARDS, STUDIO_DESK_LIMIT, cleanDraftName, type DraftBoards, type DraftFeedback, type DraftIdea, type DraftImage, type DraftScreen, type DraftsState, type DraftView, type Launched } from '../../../shared/protocol/drafts';
 
 declare module '../store' {
   interface Store { drafts: DraftsState }
@@ -71,7 +73,7 @@ function cleanBoards(x: unknown): DraftBoards {
   const screens = cards(
     (Array.isArray(b.screens) ? b.screens : []).map((s) => {
       const c = cleanCard(s);
-      return c ? ({ ...c, status: STATUSES.includes(s?.status) ? s.status : 'sketch' } as DraftScreen) : undefined;
+      return c ? ({ ...c, status: STATUSES.includes(s?.status) ? s.status : 'sketch', ...(Number.isSafeInteger(s?.version) && s.version! > 0 && s.version! <= 1000 ? { version: s.version } : {}) } as DraftScreen) : undefined;
     }),
     DRAFT_LIMITS.screens,
   );
@@ -85,22 +87,23 @@ function cleanBoards(x: unknown): DraftBoards {
 function cleanHere(x: unknown): DraftView | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const v = x as Partial<DraftView>;
-  const name = cleanDraftName(v.name);
+  const name = v.studio ? projectName(v.name) : cleanDraftName(v.name);
   if (typeof v.id !== 'string' || !v.id || !name) return undefined;
   const leadName = text(v.leadName, 24);
   return {
     id: v.id,
+    ...(v.studio === true ? { studio: true as const } : {}),
+    ...(isOwnerColor(v.ownerColor) ? { ownerColor: v.ownerColor } : {}),
+    ...(v.studio === true ? { designers: Math.max(0, Math.min(STUDIO_DESK_LIMIT, Math.floor(Number(v.designers) || 0))) } : {}),
     name,
     createdAt: typeof v.createdAt === 'number' ? v.createdAt : 0,
-    ...(typeof v.cubbyId === 'string' && v.cubbyId ? { cubbyId: v.cubbyId } : {}),
     ...(leadName ? { leadName } : {}),
     online: v.online === true,
     boards: cleanBoards(v.boards),
-    designers: Math.max(0, Math.min(2, Math.floor(Number(v.designers) || 0))),
   };
 }
 
-/** What a kicked-off floor keeps (cubbies step 3): text only, the brand as the boards keep it, the approved screens' titles. */
+/** What a kicked-off floor keeps: text only, the brand as the boards keep it, the approved screens' titles. */
 function cleanLaunched(x: unknown): Launched | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const l = x as Partial<Launched>;
@@ -116,7 +119,7 @@ function cleanDrafts(x: DraftsState | undefined | null): DraftsState {
   if (!x || typeof x !== 'object' || !x.enabled) return NO_DRAFTS;
   const here = cleanHere(x.here);
   const launched = cleanLaunched(x.launched);
-  return { enabled: true, canStart: x.canStart === true, ...(here ? { here } : {}), ...(x.canKickoff === true ? { canKickoff: true } : {}), ...(launched ? { launched } : {}) };
+  return { enabled: true, studio: x.studio === true, canStart: x.canStart === true, ...(here ? { here } : {}), ...(x.canKickoff === true ? { canKickoff: true } : {}), ...(launched ? { launched } : {}) };
 }
 
 export const drafts: Slice = {
@@ -128,7 +131,7 @@ export const drafts: Slice = {
       return ['drafts'];
     },
     'drafts.kicked'(s, m) {
-      if (s.drafts.here?.id === m.floorId) syncDraftImages();
+      if (s.drafts.here?.id === m.floorId && !s.drafts.here.studio) syncDraftImages();
     },
   },
   enter(s, v) { s.drafts = cleanDrafts(v.drafts); syncDraftImages(s.drafts.here); return ['drafts']; },

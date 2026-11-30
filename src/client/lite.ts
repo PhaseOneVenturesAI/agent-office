@@ -1,3 +1,4 @@
+import { installLiteStudio } from './lite-studio';
 import { installLiteLeads } from './lite-leads';
 import { installLiteHQ } from './shared/hq/phone';
 import { installLitePitch } from './lite-pitch';
@@ -35,7 +36,6 @@ import { askNotifyPermission, DesktopNotifier, notifyPermission, waitingOnSomeon
 import { repoChoices } from './shared/hiring';
 // The tab title counts the workers waiting on someone, on every floor, as the 3D office's does.
 import { renderTitle } from './shared/title';
-import { installLiteCubby } from './lite-cubby';
 import { installLiteBoard } from './lite-board';
 
 // Sent here because this browser can't draw the 3D office (see noWebGL in core/scene.ts).
@@ -52,6 +52,7 @@ const net = new Net(() => store.profile, () => null, true);
 installLitePitch(net);
 installLiteHQ();
 installLiteLeads(net);
+installLiteStudio(net);
 const settings = loadSettings();
 const notifier = new DesktopNotifier(() => settings.notify, (id) => openWorker(id));
 
@@ -108,7 +109,7 @@ function offTheRoof() {
 
 // ---- The floor you're on ------------------------------------------------------------------------
 const floorSelect = $('floor') as HTMLSelectElement;
-// Your draft floors are in your list only (cubbies step 2), each tagged as a draft.
+// Your draft floors are in your list only, each tagged as a draft.
 const floorLabel = (f: FloorInfo) => `${f.draft ? '🔒 ' : ''}${f.name}${f.draft ? ' · draft' : ''}${f.cloning ? ` (${cloneLabel(f.clone)})` : f.waiting ? ` · 🙋 ${f.waiting}` : ''}`;
 
 function renderFloors() {
@@ -146,7 +147,11 @@ function renderWorkers() {
   const list = byUrgency(store.workers.values());
   const ul = $('workers');
   ul.replaceChildren(...list.map(workerCard));
-  if (!list.length) ul.append(h('li.lite-empty', {}, store.project ? 'Nobody is working on this floor. ✨ New task hires someone.' : 'No workers here.'));
+  if (!list.length) {
+    const hasWorkShortcuts = store.project && !store.currentFloor()?.hq;
+    const text = hasWorkShortcuts ? 'Nobody is working on this floor. ✨ New task hires someone.' : 'No workers here.';
+    ul.append(h('li.lite-empty', {}, text));
+  }
   $('waiting-now').textContent = waitingLabel(waitingInOrder(list));
   renderTitle();
 }
@@ -338,9 +343,12 @@ $('btn-nodes').addEventListener('click', () => openNodes(net));
 $('btn-context').addEventListener('click', () => openProjectContext(net));
 $('btn-queue').addEventListener('click', () => openQueue(net, { openTerminal: openWorker }));
 $('btn-new').addEventListener('click', () => sendToWorker('✨ New task'));
-installLiteBoard(net, installLiteCubby(net).openChat);
+installLiteBoard(net);
 
 function renderNav() {
+  const hq = !!store.currentFloor()?.hq;
+  $('lite-nav').classList.toggle('hq-nav', hq);
+  for (const id of ['btn-issues', 'btn-pulls', 'btn-queue', 'btn-new']) $(id).classList.toggle('hidden', hq);
   const count = (id: string, n: number) => ($(id).querySelector('.n')!.textContent = n ? String(n) : '');
   count('btn-issues', store.issues.items.filter((i) => i.state === 'OPEN').length);
   count('btn-pulls', store.pulls.items.filter((p) => p.state === 'OPEN').length);
@@ -349,6 +357,8 @@ function renderNav() {
 store.on('issues', renderNav);
 store.on('pulls', renderNav);
 store.on('queue', renderNav);
+store.on('floor', renderNav);
+store.on('floors', renderNav);
 
 // ---- What you have open, for the others (see PeerInfo.doing) -----------------------------------
 let doingSent: string | undefined;

@@ -1,8 +1,8 @@
+import { studioHandlers } from '../../hq/studio-handlers.js';
 import { talkHandlers } from '../../hq/talk-handlers.js';
 import { hqHandlers } from '../../hq/handlers.js';
 import { hqView } from '../../hq/views.js';
 import { pitchHandlers, pitchView } from './pitch.js';
-import { cubbiesHandlers, cubbiesHooks, cubbiesView } from './cubbies.js';
 import { draftsHandlers, draftsView } from './drafts.js';
 // Every message a browser can send, by type, and the features that keep something per person on a
 // floor. A new feature adds its handler file and a line here.
@@ -44,8 +44,8 @@ import type { FeatureHooks, HandlerMap, ViewPieces } from './types.js';
 export const handlers: HandlerMap<ClientMsg> = {
   ...hqHandlers,
   ...talkHandlers,
+  ...studioHandlers,
   ...pitchHandlers,
-  ...cubbiesHandlers,
   ...draftsHandlers,
   ...conversationHandlers,
   ...handoffHandlers,
@@ -84,12 +84,11 @@ export const handlers: HandlerMap<ClientMsg> = {
  * The features that keep something per person on a floor, in the order they let go of it when
  * someone leaves the floor or the office (see FeatureHooks): the order the office has always done it in.
  */
-export const features: readonly FeatureHooks[] = [cubbiesHooks, deliveryHooks, conversationHooks, workerHooks, changesHooks, whiteboardHooks, ballHooks, carHooks, cabinetHooks];
+export const features: readonly FeatureHooks[] = [deliveryHooks, conversationHooks, workerHooks, changesHooks, whiteboardHooks, ballHooks, carHooks, cabinetHooks];
 
 /** What someone arriving on a floor is sent (see office/views.ts): a piece from each feature, in the order it has always gone out. */
 export const views: ViewPieces = {
   hq: hqView,
-  cubbies: cubbiesView,
   pitch: pitchView,
   drafts: draftsView,
   project: projectView,

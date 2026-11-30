@@ -1,6 +1,8 @@
-import { defaultOwnerColor, personalRole } from '../../../shared/personal-agents/appearance';
+import { h, openModal } from '../../ui/dom';
+import { studioTalk } from '../../shared/studio/actions';
+import { defaultOwnerColor } from '../../../shared/personal-agents/appearance';
 /**
- * Draft floors (cubbies step 2): a project before its kickoff, seen only by its owner. While you're on
+ * Draft floors: a project before its kickoff, seen only by its owner. While you're on
  * one of your own drafts (store.drafts.here) the floor's lights are down, its desks are under sheets,
  * one lamp hangs over a studio table where the whiteboard stood, the north boards are Decisions, Plan
  * and Screens, the east wall has the Ideas board (over Services) and the Brand wall (over the TV), and your lead greets you at the doors and then waits by
@@ -13,14 +15,12 @@ import type { IdleAgent } from '../../core/stations';
 import { store } from '../../state';
 import { officeFill } from '../../world/sky';
 import type { Collider, Interactable } from '../../world/types';
-import type { Cubbies } from '../cubbies';
-import { toolName } from '../cubbies/model';
 import { wireDraftCards } from './board-cards';
 import { wireDesignBook } from './design';
 import { wireKickoff } from './kickoff';
 import { KICKOFF_KEY, kickoffOffer } from './kickoff-model';
 import { LoftLights } from './loft-lights';
-import { DIM, LEAD_SPOTS, PODS, PODS_BY_STUDIO, STUDIO, greeting, leadName, studioAction, uncoveredPods, walkedPast } from './model';
+import { DIM, LEAD_SPOTS, PODS, STUDIO, STUDIO_PODS, greeting, leadName, walkedPast } from './model';
 import { DraftScene } from './world';
 
 // The kinds of thing you can use that this adds (see InteractKinds in world/types.ts).
@@ -32,15 +32,11 @@ declare module '../../world/types' {
 }
 
 export interface DraftsDeps {
-  /** Rides the elevator to a floor (your new draft, once it's made). */
-  ride(floorId: string): void;
   /** The office's lights, which the sky sets afresh each frame: a draft turns them down after it. */
   lights(): { intensity: number }[];
   /** The board agents waiting by their boards, hidden on a draft until kickoff. */
   idleAgents(): IdleAgent[];
-  /** The cubbies: the lead's chat, and the setup window. */
-  cubbies(): Pick<Cubbies, 'setUp' | 'talk'>;
-  /** What you're aiming at: the studio table for K, and whose name tag shows at an uncovered pod. */
+  /** What you're aiming at: the studio table for K. */
   aimed(): unknown;
 }
 
@@ -60,29 +56,22 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
   /** What's turned off or put away while you're on the draft, to put back as it was. */
   let undo: (() => void)[] = [];
   let shown = false;
-  let covered = '';
   /** The lead: at the doors, on its way to the table, or there. */
   let leadAt: 'greet' | 'walking' | 'table' = 'greet';
   let dim = 1;
   /** The draft that's up. */
   let shownFor = '';
-  /** The "+" markers over the uncovered pods' seats, kept down while you're here (the workers' views put them up as workers come and go). */
-  let quiet: { visible: boolean }[] = [];
-  let kiosks: { visible: boolean }[] = [];
+  let hiddenMarkers: { visible: boolean }[] = [];
 
   /** The draft on the floor you're on, until it's kicked off (the office may still say it's one for a moment). */
   const here = () => {
     const h = store.drafts.here;
     return h && !kick.kicked(h.id) ? h : undefined;
   };
-  /** The draft that's up, as it was when it went up (it's still that while it's kicked off). */
+  /** The displayed draft, retained through its public-floor transition. */
   let up: { id: string; name: string; floor: string } | undefined;
   const active = () => (!!here() || kick.changing()) && ctx.inOffice() && !ctx.upTop();
-  const cubbyOf = () => {
-    const id = here()?.cubbyId;
-    return id ? store.cubbies.cubbies.find((c) => c.id === id && c.mine) : undefined;
-  };
-  const lead = () => leadName(here(), cubbyOf()?.interior?.leadName);
+  const lead = () => leadName(here());
 
   function show(on: boolean) {
     shown = on;
@@ -91,10 +80,7 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       up = undefined;
       for (const fn of undo.reverse()) fn();
       undo = [];
-      covered = '';
-      quiet = [];
-      kiosks = [];
-      scene.clearDesigners();
+      hiddenMarkers = [];
       return;
     }
     const h = here()!;
@@ -118,6 +104,18 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       it.off = true;
       undo.push(() => void (it.off = false));
     }
+    for (const pod of PODS) {
+      for (const desk of pod.desks) {
+        const view = office.desks.get(desk.id);
+        if (!view) continue;
+        hiddenMarkers.push(view.vacancy);
+        for (const object of [view.group, view.vacancy]) {
+          const was = object.visible;
+          object.visible = false;
+          undo.push(() => { object.visible = was; });
+        }
+      }
+    }
     // The board agents wait at their kiosks with a card and an "Ask me" sign: all of it away until kickoff.
     for (const a of deps.idleAgents()) {
       if (a.model.root.visible) {
@@ -127,56 +125,27 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       for (const v of [a.view.vacancy, a.view.group]) {
         const was = v.visible;
         undo.push(() => void (v.visible = was));
-        kiosks.push(v);
+        hiddenMarkers.push(v);
       }
     }
-  }
-
-  /** The covers, and the designers at the pods they've uncovered. */
-  function syncPods() {
-    const draft = here();
-    if (!draft || !shown) return;
-    const open = uncoveredPods(draft.designers);
-    const k = [...open].join();
-    if (k !== covered) {
-      // Desks first back as they were, then the covered pods' put away again.
-      covered = k;
-      quiet = [];
-      for (const p of PODS) {
-        scene.covers.get(p.id)!.visible = !open.has(p.id);
-        for (const d of p.desks) {
-          const view = office.desks.get(d.id);
-          if (!view) continue;
-          // Uncovered for a designer, not for hiring: no "+" over its free seats.
-          if (open.has(p.id)) quiet.push(view.vacancy);
-          for (const [o, want] of [[view.group, open.has(p.id)], [view.vacancy, false]] as const) {
-            if (o.visible === want) continue;
-            const was = o.visible;
-            o.visible = want;
-            undo.push(() => void (o.visible = was));
-          }
-        }
-      }
-    }
-    const helpers = (cubbyOf()?.interior?.agents ?? []).filter((a) => a.designer);
-    scene.setDesigners(
-      PODS_BY_STUDIO.filter((p) => open.has(p.id)),
-      helpers.map((a) => ({ name: `${toolName(a.tool)} · screens`, task: a.task || 'Drawing screens' })),
-      cubbyOf()?.ownerName ?? store.me.account?.name ?? '',
-      (id) => office.desks.get(id),
-    );
   }
 
   function sync() {
     const draft = here();
     if (!draft) return;
-    // The cubby's lead is the one character: its look and its owner's colour here as in there.
-    const it = cubbyOf()?.interior;
-    const name = lead();
-    scene.setLead(name, it?.look, cubbyOf()?.ownerColor ?? store.cubbies.ownerColor ?? defaultOwnerColor(''),
-      cubbyOf()?.ownerName ?? store.me.account?.name ?? 'Owner', here()?.name ?? store.project?.name ?? 'Project', personalRole(it?.agents.find(a => a.role === 'lead'), true));
+    if (shown) {
+      const open = new Set(STUDIO_PODS.slice(0, draft.designers ?? 0));
+      for (const pod of PODS) {
+        scene.covers.get(pod.id)!.visible = !open.has(pod);
+        for (const desk of pod.desks) {
+          const view = office.desks.get(desk.id);
+          if (view) view.group.visible = open.has(pod);
+        }
+      }
+    }
+    scene.setLead(draft.ownerColor ?? defaultOwnerColor(store.me.account?.name ?? ''),
+      store.me.account?.name ?? 'Owner', draft.name);
     scene.boards.sync(draft.boards, draft.id);
-    syncPods();
     ctx.hint.invalidate();
   }
 
@@ -223,18 +192,16 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
         r.rotation.y += diff * (1 - Math.exp(-dt * 4));
       }
     }
-    scene.say(leadAt === 'greet' ? greeting(draft) : '');
+    scene.say(leadAt === 'greet' ? draft.studio ? 'Hi Jonathan. What are we building?' : greeting(draft) : '');
     scene.lead.update(dt, t, moving, false);
   }
 
   store.on('drafts', sync);
-  store.on('cubbies', sync);
   const kick = wireKickoff(ctx, {
     scene,
     aimed: deps.aimed,
     shown: () => shown,
     draft: () => up,
-    lead,
     // Every pod's desks out from under their covers as they fly (they're all back for good once the floor's itself).
     uncover: () => {
       for (const p of PODS) for (const d of p.desks) {
@@ -244,10 +211,11 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
     },
   });
   wireDesignBook(ctx);
-  wireDraftCards(ctx, { boards: scene.boards, shown: () => shown, talk: (id) => deps.cubbies().talk(id) });
+  wireDraftCards(ctx, { boards: scene.boards, shown: () => shown });
   const loft = new LoftLights(office.group, scene.group);
-  ctx.usables.add({ usable: () => (shown ? [scene.table, scene.leadIt] : []), pickable: () => scene.group });
+  ctx.usables.add({ usable: () => (shown && here() ? [scene.table, scene.leadIt] : []), pickable: () => scene.group });
   ctx.ticks.add('others', (f) => {
+    kick.tick();
     const on = active();
     const h = here();
     // Straight from one draft to another: everything put back, then the new one's put up.
@@ -257,16 +225,9 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
       shownFor = on ? h!.id : '';
       if (on) sync();
     }
-    kick.tick(f.dt, f.t);
-    // The lead's walk into the cubby hall outlasts the draft: it alone stays up for it.
-    const walk = !shown && kick.walking();
-    scene.group.visible = shown || walk;
-    scene.onlyLead(walk);
     if (!shown) return;
-    for (const v of [...quiet, ...kiosks]) v.visible = false;
-    if (!kick.walking()) moveLead(f.dt, f.t);
-    const p = ctx.player.pos;
-    scene.update(f.dt, f.t, { x: p.x, z: p.z, aimed: deps.aimed(), yaw: ctx.player.camYaw });
+    for (const v of hiddenMarkers) v.visible = false;
+    if (!kick.changing()) moveLead(f.dt, f.t);
   });
   // After the sky (and the lamps indoors) have set the lights for this frame: turned down on a draft,
   // eased so stepping out of the elevator is a fade rather than a switch. Below in the garage, it's the garage's light.
@@ -277,32 +238,25 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
     else dim += (want - dim) * (1 - Math.exp(-dt * 3));
     if (Math.abs(dim - want) < 0.002) dim = want;
     loft.set(dim);
-    office.interiorLights.dim(dim);
     if (dim === 1) return;
     for (const l of deps.lights()) l.intensity *= dim;
     officeFill().multiplyScalar(dim);
   });
 
-  ctx.messages.on('drafts.made', (m) => {
-    if (store.floor !== m.floorId) deps.ride(m.floorId);
-  });
-
-  const act = () => studioAction(here() ?? {}, lead());
   const use = () => {
     const draft = here();
     if (!draft) return;
-    if (draft.cubbyId) deps.cubbies().talk(draft.cubbyId);
-    else deps.cubbies().setUp(0);
+    if (draft.studio) studioTalk(ctx.net);
+    else openModal(h('div.modal', { role: 'dialog' }, h('header', {}, h('h2', {}, 'Studio')), h('div.body', {}, 'This draft predates the Mac Studio; start a New project')));
   };
 
   ctx.interactions.define('studiotable', {
     reach: 3,
     hint: () => {
-      const a = act();
-      // Kick off beside E, or why there's none (nothing while it's kicking off).
-      const offer = kick.walking() ? null : kickoffOffer({ here: here(), canKickoff: store.drafts.canKickoff });
-      const ko = !offer ? [] : offer.can ? [key(KICKOFF_KEY, offer.label)] : [aside(offer.why)];
-      return { k: `studio-${a.label}-${offer ? (offer.can ? 'k' : 'no') : ''}`, parts: [hintTitle('🛋️ Studio table'), aside(here()?.name ?? up?.name ?? ''), key('E', a.label), ...ko] };
+      const studio = here()?.studio;
+      const offer = kick.changing() ? null : kickoffOffer({ here: here(), canKickoff: store.drafts.canKickoff });
+      const controls = !offer ? [] : offer.can ? [key(KICKOFF_KEY, offer.label)] : [aside(offer.why)];
+      return { k: `studio-${here()?.name}-${offer?.can}`, parts: [hintTitle('🛋️ Studio table'), aside(here()?.name ?? ''), key('E', studio ? 'Talk to Studio lead' : 'About this draft'), ...controls] };
     },
     use: (_it, k) => {
       if (k === 'E') use();
@@ -312,14 +266,14 @@ export function installDrafts(ctx: Ctx, deps: DraftsDeps) {
   ctx.interactions.define('draftlead', {
     reach: 3.5,
     hint: () => {
-      const a = act();
       const name = lead();
-      return a.talk
-        ? { k: `draftlead-${name}`, parts: [hintTitle(`💬 ${name}`), aside('your lead'), key('E', a.label)] }
-        : { k: `draftlead-setup-${name}`, parts: [hintTitle(`💬 ${name}`), aside('set up at the studio table to talk')] };
+      const parts = [hintTitle(`💬 ${name}`)];
+      return here()?.studio
+        ? { k: `draftlead-${name}`, parts: [...parts, key('E', 'Talk to Studio lead')] }
+        : { k: `draftlead-legacy-${name}`, parts: [...parts, aside('Start a New project to work in Studio')] };
     },
     use: (_it, k) => {
-      if (k === 'E' && here()?.cubbyId) use();
+      if (k === 'E' && here()?.studio) use();
     },
   });
 

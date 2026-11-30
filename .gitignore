@@ -1,8 +1,10 @@
 node_modules
 dist
 .agent-office
+.paradev/shots-e2e-colleagues/
 *.log
 .DS_Store
 pw.txt
 __pycache__/
 .upgrade/
+.paradev/shots-e2e-owner/

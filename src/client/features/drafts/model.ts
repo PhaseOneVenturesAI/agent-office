@@ -1,5 +1,4 @@
-// A draft floor's layout and words, without three.js: where the desk pods are and which ones are
-// uncovered, where the studio table and the lead stand, what each board is called and says when it's
+// A draft floor's layout and words, without three.js: where the desk pods are and where the studio table and the lead stand, what each board is called and says when it's
 // empty, and the screens' status chips. tests/drafts-ui.test.ts checks these.
 
 import type { DraftBoards, DraftView } from '../../../shared/protocol/drafts';
@@ -39,14 +38,9 @@ export const PODS: readonly Pod[] = (() => {
 /** The studio table, where the whiteboard stands on an open floor; the lamp hangs over it. */
 export const STUDIO = { x: WHITEBOARD.x, z: WHITEBOARD.z, width: 2.6, depth: 1.3, height: 0.78, lampY: 3.1 } as const;
 
-/** The pods, nearest the studio table first: the order designers uncover them in. */
-export const PODS_BY_STUDIO: readonly Pod[] = [...PODS].sort((a, b) => Math.hypot(a.x - STUDIO.x, a.z - STUDIO.z) - Math.hypot(b.x - STUDIO.x, b.z - STUDIO.z));
-
-/** The pods a draft has uncovered: one per designer working, two at most, nearest the studio table first. */
-export function uncoveredPods(designers: number): Set<string> {
-  const n = Math.max(0, Math.min(2, Math.floor(designers) || 0));
-  return new Set(PODS_BY_STUDIO.slice(0, n).map((p) => p.id));
-}
+/** Uncover the desk pods nearest the Studio table first. */
+export const STUDIO_PODS = [...PODS].sort((a, b) =>
+  Math.hypot(a.x - STUDIO.x, a.z - STUDIO.z) - Math.hypot(b.x - STUDIO.x, b.z - STUDIO.z));
 
 /** Where the lead waits: just outside the elevator's doors to greet you, then by the studio table. */
 export const LEAD_SPOTS = {
@@ -67,9 +61,9 @@ export function clip(text: string, max: number): string {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
-/** What the lead's called: the draft's, else its cubby's, else "Your lead". */
-export function leadName(here: Pick<DraftView, 'leadName'> | undefined, cubbyLead?: string): string {
-  return clip(here?.leadName || cubbyLead || '', 20) || 'Your lead';
+/** What the lead's called: the draft's, else "Your lead". */
+export function leadName(here: Pick<DraftView, 'leadName'> | undefined): string {
+  return clip(here?.leadName || '', 20) || 'Your lead';
 }
 
 /** What the lead says at the doors. */
@@ -84,7 +78,7 @@ export const DRAFT_BOARDS: readonly { key: BoardKey; at: 'issues' | 'queue' | 'p
   { key: 'plan', at: 'queue', title: '🗺️ Plan', empty: 'The plan appears here once the decisions are in' },
   { key: 'screens', at: 'pulls', title: CARD_BOARD_TITLE.screens, empty: CARD_BOARD_EMPTY.screens },
 ];
-/** The Ideas board (step 5): over the Services board on the east wall, beside the Brand wall, so the north boards keep their room. */
+/** The Ideas board: over the Services board on the east wall, beside the Brand wall, so the north boards keep their room. */
 export const IDEAS_BOARD = { key: 'ideas', at: 'services', title: CARD_BOARD_TITLE.ideas, empty: CARD_BOARD_EMPTY.ideas } as const;
 export const BRAND_TITLE = '🎨 Brand wall';
 export const BRAND_EMPTY = 'Your brand’s name, tagline and colors will appear here';
@@ -112,11 +106,6 @@ export function cardRects(w: number, h: number, top: number): { x: number; y: nu
 /** Whether the brand wall has anything on it yet. */
 export function brandEmpty(b: DraftBoards['brand']): boolean {
   return !b.name && !b.tagline && !b.colors.length;
-}
-
-/** What E does at the studio table and the lead: talk to the lead once there's a cubby, else set one up. */
-export function studioAction(here: Pick<DraftView, 'cubbyId'>, lead: string): { label: string; talk: boolean } {
-  return here.cubbyId ? { label: `Talk to ${lead}`, talk: true } : { label: 'Set up', talk: false };
 }
 
 /** How much of the floor's own light is left on a draft (the lamp over the table is its own). */

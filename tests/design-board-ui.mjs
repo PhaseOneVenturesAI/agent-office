@@ -1,4 +1,4 @@
-// The design board (cubbies step 5) in a real browser: the actual main.ts and lite.ts, with a draft's
+// The design board in a real browser: the actual main.ts and lite.ts, with a draft's
 // Ideas and Screens cards served through the client's own message path (a routed WebSocket) and their
 // images through page.route from small PNGs made here. No server. Checks the image is drawn on the
 // wall's card, E on a card opens it, feedback is signed with this browser's owner key (verified here
@@ -10,7 +10,7 @@
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 
@@ -64,11 +64,6 @@ const sent = [];
 let socket = null;
 page.on('pageerror', (e) => errors.push(e.message));
 
-let fingerprint = '';
-let publicKey = '';
-const look = { skin: 2, hair: 4, style: 1 };
-const interior = (lamp = 'working') => ({ computerId: 'fixture-computer', computerName: 'Mac mini', leadName: 'Nova', look, ownerDevices: [{ fingerprint, label: 'Mac', addedAt: 1 }], deviceRequests: [], agents: [{ id: 'lead', tool: 'Claude', role: 'lead', task: 'Lead', branch: 'main', status: 'working' }], plan: [], needsYou: [], chat: [], observedAt: 1, lamp });
-const cubbies = (lamp = 'working', it = interior(lamp)) => ({ enabled: true, floorId: 'draft-1', setupAllowed: true, cubbies: [{ id: 'cub-me', slot: 0, ownerName: 'Jordan Fixture', mine: true, lamp, working: 1, interior: it }] });
 const t0 = Date.now() - 3 * 60 * 60_000;
 const boards = (extra = {}) => ({
   ideas: [
@@ -87,12 +82,10 @@ const boards = (extra = {}) => ({
   brand: { name: 'Kindly', tagline: 'Your family’s week, in one calm place', colors: ['#ef476f', '#ffd166', '#06d6a0', '#118ab2', '#2b2d42'] },
   ...extra,
 });
-const here = (b = boards(), extra = {}) => ({ id: 'draft-1', name: 'Kindly', createdAt: 1, cubbyId: 'cub-me', leadName: 'Nova', online: true, boards: b, designers: 1, ...extra });
+const here = (b = boards(), extra = {}) => ({ id: 'draft-1', name: 'Kindly', createdAt: 1, leadName: 'Nova', online: true, boards: b, ...extra });
 const drafts = (h) => ({ enabled: true, canStart: true, ...(h ? { here: h } : {}) });
 const push = (m) => socket.send(JSON.stringify(m));
-const verifySig = (m) => verify('sha256',
-  Buffer.from(JSON.stringify(['agent-office/cubby-owner-feedback/v1', 'cub-me', 'draft-1', 'fixture-computer', m.requestId, m.at, m.cardId, m.text])),
-  { key: createPublicKey({ key: Buffer.from(publicKey, 'base64url'), format: 'der', type: 'spki' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(m.ownerSig, 'base64url'));
+
 
 const shot = async (name, sizes = [[1440, 1000, 'desktop'], [390, 844, 'phone']]) => {
   for (const [width, height, suffix] of sizes) {
@@ -130,11 +123,6 @@ try {
   });
   await page.goto(`${origin}/?3d=1`);
   await page.waitForFunction(() => window.__audit && window.__office?.net.up);
-  ({ fingerprint, publicKey } = await page.evaluate(async () => {
-    const { ownerDeviceKey } = await import('/shared/cubby/keys.ts');
-    const k = await ownerDeviceKey('Jordan Fixture');
-    return { fingerprint: k.fingerprint, publicKey: k.publicKey };
-  }));
   await page.evaluate(() => {
     const a = window.__audit, o = window.__office, s = o.store;
     s.floor = 'draft-1'; s.you = 'fixture-self';
@@ -162,7 +150,6 @@ try {
     await page.waitForTimeout(250);
   };
 
-  push({ t: 'cubbies', state: cubbies() });
   push({ t: 'drafts', state: drafts(here()) });
   await page.waitForFunction(() => window.__office.scene.getObjectByName('drafts')?.visible);
   // Images in (the missing one falls back to its text card).
@@ -224,7 +211,7 @@ try {
   const fb = sent.filter((m) => m.t === 'drafts.feedback');
   assert.equal(fb.length, 1);
   assert.deepEqual([fb[0].floorId, fb[0].cardId, fb[0].text], ['draft-1', 'scr-calendar', 'Could the week view\nshow the weekend smaller?']);
-  assert.equal(verifySig(fb[0]), true, 'signed with this device’s owner key over ownerFeedbackEncoding');
+  assert.equal(fb[0].ownerSig, undefined, 'owner account feedback has no browser key');
   assert.match(await page.locator('.draft-card .dc-fb.pending').innerText(), /Sending…/);
   // The computer reports it: it shows once, no longer pending.
   const withNote = boards();
@@ -248,32 +235,17 @@ try {
   await page.waitForTimeout(150);
   assert.match(await page.evaluate(() => document.body.innerText), /💬 3[\s\S]*Open Calendar/);
 
-  // ---- Asleep, then an untrusted device: nothing sent, and it says why. ----
-  push({ t: 'cubbies', state: cubbies('asleep') });
-  await aimAt('draft-card-ideas-1', 4);
-  await page.keyboard.press('KeyE');
+  // Offline Mac: no review is sent, on any browser.
+  push({ t: 'drafts', state: drafts(here(boards(), { online: false })) });
+  await aimAt('draft-card-ideas-1', 4); await page.keyboard.press('KeyE');
   await page.waitForSelector('.modal.draft-card');
-  assert.match(await page.locator('.draft-card').innerText(), /Fewer group chats[\s\S]*Mac mini is asleep/);
-  assert.equal(await page.locator('.draft-card .dc-textcard').count(), 1, 'an idea with no image is its words');
-  const n = sent.filter((m) => m.t === 'drafts.feedback').length;
-  await page.locator('.draft-card form').evaluate((f) => { f.querySelector('textarea').value = 'must not send'; f.requestSubmit(); });
-  await page.waitForTimeout(100);
-  push({ t: 'cubbies', state: cubbies('working', { ...interior(), ownerDevices: [{ fingerprint: '0'.repeat(32), label: 'Mac', addedAt: 1 }] }) });
-  await page.waitForTimeout(100);
-  assert.match(await page.locator('.draft-card').innerText(), /can't leave feedback yet[\s\S]*Add this device/);
-  assert.equal(await page.locator('.draft-card .dc-chat').isVisible(), true);
-  await page.locator('.draft-card form').evaluate((f) => { f.querySelector('textarea').value = 'must not send'; f.requestSubmit(); });
-  await page.waitForTimeout(100);
-  assert.equal(sent.filter((m) => m.t === 'drafts.feedback').length, n, 'nothing sent asleep or untrusted');
-  await shot('05-card-untrusted');
-  await page.locator('.draft-card .dc-chat').click();
-  await page.waitForSelector('.cubby-chat');
-  assert.match(await page.locator('.cubby-chat').innerText(), /Add this device/);
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(100);
-  assert.equal(await page.locator('.modal').count(), 0);
-  push({ t: 'cubbies', state: cubbies() });
+  assert.match(await page.locator('.draft-card').innerText(), /Mac link is offline/);
+  const n = sent.filter(m => m.t === 'drafts.feedback').length;
+  await page.locator('.draft-card form').evaluate(f => { f.querySelector('textarea').value = 'must not send'; f.requestSubmit(); });
+  await page.waitForTimeout(100); assert.equal(sent.filter(m => m.t === 'drafts.feedback').length, n);
+  await shot('05-card-offline'); await page.keyboard.press('Escape');
+  push({ t: 'drafts', state: drafts(here()) });
+
 
   // ---- The phone: Draft board, then a card. ----
   const phone = await context.newPage();
@@ -282,7 +254,6 @@ try {
   await phone.goto(`${origin}/lite`);
   await phone.waitForFunction(() => window.__lite?.net.up);
   await phone.evaluate(() => { const s = window.__lite.store; s.floor = 'draft-1'; s.emit('floor'); });
-  push({ t: 'cubbies', state: cubbies() });
   push({ t: 'drafts', state: drafts(here(withNote)) });
   await phone.waitForSelector('#btn-board:not(.hidden)');
   await phone.locator('#btn-board').click();
@@ -301,7 +272,7 @@ try {
   await phone.waitForFunction(() => document.querySelector('.draft-card .dc-fb.pending'));
   const fromPhone = sent.filter((m) => m.t === 'drafts.feedback').at(-1);
   assert.deepEqual([fromPhone.cardId, fromPhone.text], ['scr-home', 'Love the today-first layout.']);
-  assert.equal(verifySig(fromPhone), true, 'the phone signs it the same way');
+  assert.equal(fromPhone.ownerSig, undefined, 'the phone uses the same account identity');
   const withPhone = structuredClone(withNote);
   withPhone.screens[0].feedback.push({ id: 'computer-id-1', text: fromPhone.text, at: fromPhone.at });
   push({ t: 'drafts', state: drafts(here(withPhone)) });

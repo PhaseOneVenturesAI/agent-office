@@ -16,7 +16,7 @@ const projects = [
   { name: 'Garden', hasMainLead: false, departmentLeads: [] },
 ];
 const hq = mine => ({ floorId: 'hq', ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine, projects: liveView(mine), leads: leads(mine) });
-const pitch = { cubbyId: 'jonathan-cubby', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
+const pitch = { publicationId: 'mac-publication', floorId: 'source-project', displayFloorId: 'hq', readOnly: true, computerId: 'mac-fixture',
   pitch: { department: 'Marketing', lead: 'Marketing lead', version: 'v1', status: 'ready', pieces: [{ id: 'site', kind: 'site', title: 'Home page', notes: ['A published fixture pitch'], images: [], url: 'https://example.com' }] } };
 const push = (page, m) => sockets.get(page).send(JSON.stringify(m));
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -63,8 +63,7 @@ async function elevator() {
 }
 async function enter(mine = true, data = liveView(mine)) {
   await page.evaluate(() => { const s = window.__office.store; s.floor = 'hq'; s.project.name = 'HQ'; s.emit('project'); s.emit('floor'); });
-  push(page, { t: 'cubbies', state: { enabled: false, cubbies: [], setupAllowed: false } });
-  push(page, { t: 'hq', view: { ...hq(mine), projects: data } });
+  push(page, { t: 'hq', view: { ...hq(mine), projects: data } }); linked(mine);
   await page.waitForFunction(() => window.__office.office.hq.group.visible);
   await page.waitForFunction(() => window.__office.scene.getObjectByName('hq-leads')?.children.length > 0);
   await page.waitForTimeout(400);
@@ -92,58 +91,37 @@ async function shot(name, phone) {
       assert.deepEqual(labels.overlaps, [], `${name} ${suffix}: helper plates must not overlap status cards or lead plates`);
       assert.deepEqual(labels.oversized, [], `${name} ${suffix}: close plates must stay within 1.3× their size at 3 m`);
       if (name === '03-lead-on-project-floor-hq') {
-        assert.ok(labels.cards.some(c => c.name === 'On the Plimbo floor'), 'CEO status card is in view');
-        assert.ok(labels.cards.find(c => c.name === 'On the Plimbo floor').text.includes('✋ 2 need you'));
+        assert.equal(labels.cards.length, 0, 'no away cards');
+        assert.ok(labels.leads.some(l => l.name.includes('Plimbo CEO')), 'CEO stays at HQ');
       }
       if (name === '04-needs-you-hq') assert.ok(labels.leads.some(l => l.name.includes('Plimbo CEO')), 'CEO plate is in view');
-    }
-    if (name.startsWith('10-') || name.startsWith('11-') || name.startsWith('12-')) {
-      assert.equal(await page.locator('.cb-send button').evaluate(el => {
-        const r = el.getBoundingClientRect(), parent = el.closest('.cb-main').getBoundingClientRect();
-        return r.bottom <= parent.bottom && r.right <= innerWidth && r.left >= 0;
-      }), true, `${name} ${suffix}: composer is fully visible`);
     }
     await page.screenshot({ path: `${out}/${name}-${suffix}.png` });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
-let where = 'hq', needsYou = false, fingerprint = '';
-const held = [], deliveredLines = [];
-const labelled = item => `Message from ${item.manager} (HQ manager; can't approve merges, publishes or spending): ${item.text}`;
-const ownerCubby = () => ({ id: 'jonathan-cubby', slot: 0, ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine: true, lamp: 'working', working: 1,
-  interior: { computerId: 'mac-fixture', computerName: 'Mac mini', leadName: 'Nova', look: { skin: 0, hair: 0, style: 0 },
-    agents: [{ id: 'lead', tool: 'Claude', role: 'lead', task: 'Lead', branch: 'main', status: 'working' }], plan: [], needsYou: needsYou ? ['Review the pitch'] : [],
-    ownerDevices: [{ fingerprint, label: 'Browser', addedAt: 1 }], chat: [{ id: 'same-thread', role: 'assistant', text: 'The same conversation from Plimbo.', at: 1 }, ...deliveredLines] } });
 function leads(mine = true) {
-  return projectLeads(projects, [source()], [{ id: 'normal' }], mine);
+  return projectLeads(projects, sources(), [{ id: 'normal', name: 'Plimbo' }], mine);
 }
-async function projectFloor(hqEnabled = true, mine = true) {
+function linked(mine, manager = !mine, rows = leads(mine)) {
+  push(page, { t: 'hq.leads', view: { ownerName: 'Jonathan', ownerColor: '#5b3cc4', mine, manager, leads: rows } });
+}
+async function projectFloor() {
   await leave();
-  const c = ownerCubby(); c.interior.agents.push(...workers);
-  if (!mine) { delete c.interior; c.mine = false; }
-  if (hqEnabled) { const lead = leads(mine)[0]; delete lead.messages; c.hqLead = { hqFloorId: 'hq', lead, departments: leads(mine).filter(l => l.projectIndex === 0 && l.departmentIndex !== undefined) }; }
-  push(page, { t: 'cubbies', state: { enabled: true, floorId: 'normal', setupAllowed: true, cubbies: [c] } });
-  await page.waitForFunction(() => window.__audit.parts.cubbies.rooms().get(0)?.info?.id === 'jonathan-cubby');
-  await page.waitForTimeout(250);
+  linked(true, false, withLiveWork(leads(), sources(), () => undefined));
+  await page.waitForFunction(() => window.__office.scene.getObjectByName('project-live-tasks'));
 }
-async function useLead(id, card = false, away = false) {
-  await page.evaluate(({id, card, away}) => {
-    const a = window.__audit, g = a.ctx.scene.getObjectByName(away ? 'hq-away-cards' : 'hq-leads');
-    let it; g.traverse(o => { const t = o.userData.interact; if (t?.kind === 'hqlead' && t.lead.id === id && !!t.card === card) it = t; });
-    if (!it) throw Error(`Missing lead target ${id} card=${card}`);
+async function useLead(id) {
+  await page.evaluate(id => {
+    const a = window.__audit, g = a.ctx.scene.getObjectByName('hq-leads');
+    let it; g.traverse(o => { const t = o.userData.interact; if (t?.kind === 'hqlead' && t.lead.id === id) it = t; });
+    if (!it) throw Error(`Missing lead target ${id}`);
     a.ctx.interactions.use(it, 'E');
-  }, { id, card, away });
-}
-async function cubbyView() {
-  return page.evaluate(() => {
-    const r = window.__audit.parts.cubbies.rooms().get(0), lead = r?.interior?.lead?.root;
-    const cards = []; window.__office.scene.getObjectByName('hq-away-cards').traverse(o => { if (o.name === 'hq-lead-status') { r.group.updateWorldMatrix(true, false); const local = r.group.worldToLocal(o.position.clone()); cards.push({ ...o.userData, withinRoom: Math.abs(local.x) + o.geometry.parameters.width / 2 < r.place.width / 2 }); } });
-    return { body: lead?.visible, cards, watching: r.info?.watching, interior: !!r.interior };
-  });
+  }, id);
 }
 async function leadView() {
   return page.evaluate(async () => {
-    const { screenBox, overlaps, headBox } = await import('/features/cubbies/personal-agents/declutter.ts');
+    const { screenBox, overlaps, headBox } = await import('/world/personal-agents/declutter.ts');
     const o = window.__office, g = o.scene.getObjectByName('hq-leads'), bodies = [], cards = [];
     g.traverse(obj => {
       if (obj.name.startsWith('hq-body-')) {
@@ -166,12 +144,13 @@ const { tsImport } = await import('tsx/esm/api');
 const { presence } = await tsImport('../src/server/cubbies/local/presence.ts', import.meta.url);
 const { readNeeds, needsFor } = await tsImport('../src/server/cubbies/local/needs.ts', import.meta.url);
 const { projectLeads } = await tsImport('../src/server/hq/leads.ts', import.meta.url);
+const { withLiveWork } = await tsImport('../src/server/hq/live-work.ts', import.meta.url);
 const { liveProjects } = await tsImport('../src/server/hq/live.ts', import.meta.url);
 const { publicProjects } = await tsImport('../src/shared/protocol/hq.ts', import.meta.url);
 const fixture = `${out}/fixture`, runs = `${fixture}/runs`, repo = `${fixture}/repo`;
 mkdirSync(runs, { recursive: true }); mkdirSync(repo, { recursive: true });
-projects[0].own = true; projects[0].lead = 'main-session'; projects[0].departmentLeads[0].lead = 'marketing-session';
-let workers = [], readyPitch;
+projects[0].lead = 'main-session'; projects[0].departmentLeads[0].lead = 'marketing-session';
+let workers = [];
 function publish({ linked = false, stale = false, open = 2 } = {}) {
   for (let i = 1; i <= 8; i++) writeFileSync(`${runs}/${i + 100}-abcd1234.json`, JSON.stringify({ schema: 1, kind: 'worker', pid: i + 100, provider: i % 2 ? 'codex' : 'kimi', role: 'builder',
     folder: repo, title: `Live task ${i}`, branch: `refs/heads/live-${i}`, lead: i > 5 ? 'marketing-session' : linked ? 'main-session' : 'unknown', startedAt: new Date(Date.now() + i * 1000).toISOString() }));
@@ -181,8 +160,8 @@ function publish({ linked = false, stale = false, open = 2 } = {}) {
     projects: { plimbo: { path: repo, open, items: ['Review <script>literal text</script>', 'Choose a date'], sources: [] } } }));
   projects[0].needs = needsFor(readNeeds(file), repo);
 }
-function source() { const cubby = ownerCubby(); cubby.interior.agents.push(...workers); return { floorId: 'normal', projects, cubby, pitch: readyPitch }; }
-function liveView(mine) { return publicProjects(liveProjects(projects, [source()]), mine); }
+function sources() { return projects.map((project, i) => ({ projects: [project], agents: i === 0 ? workers : [], computerName: 'Mac mini', observedAt: Date.now() })); }
+function liveView(mine) { return publicProjects(liveProjects(projects, sources()), mine); }
 async function helperView() {
   return page.evaluate(() => {
     const g = window.__office.scene.getObjectByName('hq-leads'), helpers = [], overflow = [];
@@ -192,7 +171,7 @@ async function helperView() {
 }
 async function projectedLabels() {
   return page.evaluate(async () => {
-    const { screenBox, overlaps } = await import('/features/cubbies/personal-agents/declutter.ts');
+    const { screenBox, overlaps } = await import('/world/personal-agents/declutter.ts');
     const { camera, scene } = window.__office, helpers = [], leads = [], cards = [], oversized = [];
     const onScreen = b => b.maxX > -1 && b.minX < 1 && b.maxY > -1 && b.minY < 1;
     scene.getObjectByName('hq-leads').traverseVisible(o => {
@@ -243,35 +222,70 @@ try {
   await page.evaluate(async () => (await import('/features/hq/ui.ts')).openHQBoard(window.__office.store.hq, 'Plimbo'));
   assert.match(await page.locator('.hq-board').innerText(), /Live task 8.*kimi.*live-8/); assert.match(await page.locator('.hq-board').innerText(), /\+3 more/); await close();
   publish({ linked: true }); await enter();
-  assert.equal((await leadView()).bodies.filter(b => b.id === first).length, 0); assert.equal((await leadView()).cards[0].statusText, 'On the Plimbo floor');
+  assert.equal((await leadView()).bodies.filter(b => b.id === first).length, 1); assert.equal((await leadView()).cards.length, 0);
   await stand(-11.5, -3.9, -11.5, -6.7, 0); await shot('03-lead-on-project-floor-hq');
-  await useLead(first, true); await page.locator('.hq-go').click(); await page.waitForTimeout(700); assert.equal(sent.filter(m => m.t === 'floor.go').at(-1).floor, 'normal');
-  await projectFloor(); await page.evaluate(() => window.__audit.parts.travel.arrive('elevator')); await page.waitForTimeout(700); assert.equal((await cubbyView()).body, true);
-  assert.equal(await page.evaluate(() => { const r = window.__audit.parts.cubbies.rooms().get(0); const ids = r.interior.roster.map(a => a.id); return ids.length === new Set(ids).size && ids.filter(id => id.startsWith('harness:')).length === 8; }), true);
-  const spot = await page.evaluate(async () => { const { furniture, toFloor } = await import('/features/cubbies/model.ts'); const r = window.__audit.parts.cubbies.rooms().get(0); return toFloor(r.place, furniture(r.place.width, r.place.depth).lead.x, furniture(r.place.width, r.place.depth).lead.z); });
-  await stand(spot.x + 3, spot.z, spot.x, spot.z, -.02); await shot('03-lead-on-project-floor-project');
-  assert.equal(await page.evaluate(() => window.__audit.parts.cubbies.rooms().get(0).leadBody().root.userData.handRaised), true);
-  await shot('04-needs-you-project');
+  await projectFloor(); await page.evaluate(() => window.__audit.parts.travel.arrive('elevator')); await page.waitForTimeout(700);
+  const shown = await page.evaluate(() => {
+    const group = window.__office.scene.getObjectByName('linked-project-leads');
+    const helpers = group.children.filter(o => o.name.startsWith('project-helper-'));
+    return { ceo: !!group.getObjectByName('project-body-project:Plimbo:ceo'), helpers: [...new Set(helpers.map(o => o.name))].length };
+  });
+  assert.equal(shown.ceo, true); assert.equal(shown.helpers, 8);
+  await stand(-5, 5, -5, 9, -.02); await shot('03-lead-on-project-floor-project');
   publish({ stale: true }); await enter();
   assert.equal((await leadView()).bodies.find(b => b.id === first).hand, true);
   await stand(-11.5, -3.8, -11.5, -7.55, .03); await shot('04-needs-you-hq');
   await useLead(first); assert.match(await page.locator('.hq-needs').innerText(), /stale.*as of/); assert.match(await page.locator('.hq-needs').innerText(), /<script>literal text<\/script>/); assert.equal(await page.locator('.hq-needs script').count(), 0); await close();
   push(page, { t: 'hq.gong', project: 'Plimbo', pr: 123 }); await page.waitForSelector('.toast'); assert.match(await page.locator('.toast').last().innerText(), /Plimbo: PR #123 merged/); await shot('05-gong-toast');
-  readyPitch = pitch.pitch; await enter();
-  const pitched = await leadView(); assert.equal(pitched.bodies.filter(b => b.id === first).length, 1); assert.ok(pitched.bodies.find(b => b.id === first).position[0] > 9); assert.equal(pitched.cards[0].statusText, 'In the pitch room');
+  await enter();
+  const pitched = await leadView(); assert.equal(pitched.bodies.filter(b => b.id === first).length, 1); assert.ok(pitched.bodies.find(b => b.id === first).position[0] < 0); assert.equal(pitched.cards.length, 0);
   await stand(16.7, 11.7, 16.7, 9.3, .05); await shot('07-pitch-walk');
-  await account('manager'); await enter(false); await useLead(first, true); assert.equal(await page.locator('.hq-needs').innerText().then(t => t.includes('literal text')), false); await close();
+  await account('manager'); await enter(false); await useLead(first); assert.equal(await page.locator('.hq-needs').innerText().then(t => t.includes('literal text')), false); await close();
+  await page.keyboard.press('Tab');
+  const menu = page.getByRole('menu', { name: 'Menu', exact: true });
+  await menu.waitFor();
+  assert.equal(await menu.getByRole('menuitem', { name: /Issues|Pull requests|Task queue|Meeting room/ }).count(), 0);
+  await page.evaluate(() => window.__office.store.emit('workers'));
+  assert.equal(await page.locator('#workers .empty').textContent(), 'No workers here.');
+  await page.keyboard.press('Escape');
+  const paletteKey = await page.evaluate(() => /Mac/i.test(navigator.platform)) ? 'Meta+KeyK' : 'Control+KeyK';
+  await page.keyboard.press(paletteKey);
+  const palette = page.getByRole('dialog', { name: 'Command palette', exact: true });
+  await palette.waitFor();
+  assert.doesNotMatch(await palette.innerText(), /Hire a worker|Task queue|Issues board|PR board|Meeting room/i);
+  await page.keyboard.press('Escape');
+  await leave();
+  await page.evaluate(() => window.__office.store.emit('workers'));
+  assert.match(await page.locator('#workers .empty').textContent(), /press E to hire one/);
   // Real lite entry receives exactly the same owner/manager-filtered HQ view.
-  const lite = await browser.newPage(); await lite.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
+  const lite = await browser.newPage({ viewport: { width: 400, height: 844 } }); await lite.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body: '{}' }));
   await lite.addInitScript(() => localStorage.setItem('agent-office.profile', JSON.stringify({ name: 'Jonathan', color: '#5b3cc4', look: { skin: 0, hair: 0, style: 0 } })));
   await lite.routeWebSocket(/\/ws(?:\?|$)/, ws => sockets.set(lite, ws));
   await lite.goto(`http://127.0.0.1:${server.httpServer.address().port}/lite`); await lite.waitForFunction(() => window.__lite?.net.up);
-  await lite.evaluate(() => { const s = window.__lite.store; s.floor = 'hq'; s.emit('floor'); });
+  await lite.evaluate(() => {
+    const s = window.__lite.store;
+    s.floors = [
+      { id: 'hq', name: 'HQ', hq: { ownerName: 'Jonathan', mine: false } },
+      { id: 'plimbo', name: 'Plimbo' },
+    ];
+    s.floor = 'hq'; s.project = { name: 'HQ', dir: '/fixture/hq' };
+    s.emit('floors'); s.emit('floor'); s.emit('project');
+  });
   push(lite, { t: 'hq', view: hq(true) }); await lite.locator('#btn-hq').click();
+  const projectShortcuts = lite.locator('#btn-issues, #btn-pulls, #btn-queue, #btn-new');
+  assert.deepEqual(await projectShortcuts.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [0, 0, 0, 0]);
+  assert.equal(await lite.locator('#workers .lite-empty').textContent(), 'No workers here.');
   assert.match(await lite.locator('.hq-needs').first().innerText(), /literal text/);
   for (const [width, height, suffix] of [[1280,800,'desktop'],[390,844,'phone']]) { await lite.setViewportSize({ width, height }); await lite.waitForTimeout(400); await lite.screenshot({ path: `${out}/06-phone-lite-${suffix}.png` }); }
   push(lite, { t: 'hq', view: hq(false) }); await lite.waitForTimeout(100); assert.doesNotMatch(await lite.locator('.body').innerText(), /literal text/);
   push(lite, { t: 'hq' }); await lite.waitForTimeout(100); assert.equal(await lite.locator('#btn-hq').isVisible(), false); assert.doesNotMatch(await lite.locator('.body').innerText(), /Live task|literal text/);
+  await lite.evaluate(() => {
+    const s = window.__lite.store;
+    s.floor = 'plimbo'; s.project = { name: 'Plimbo', dir: '/fixture/plimbo' };
+    s.emit('floor'); s.emit('project');
+  });
+  assert.deepEqual(await projectShortcuts.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [1, 1, 1, 1]);
+  assert.match(await lite.locator('#workers .lite-empty').innerText(), /New task hires someone/);
   await lite.close(); assert.deepEqual(errors, []);
   writeFileSync(`${out}/report.json`, JSON.stringify({ helpers, rows, labelEvidence, errors, screenshots: out }, null, 2));
   console.log(`HQ live UI checks passed. Screenshots: ${out}`);

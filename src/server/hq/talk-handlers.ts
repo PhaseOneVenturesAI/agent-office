@@ -10,12 +10,21 @@ export function sendTalk(ctx: Ctx, c: Client, leadId: string, text: unknown, fro
   if (c.out || !ctx.hq?.owns(c.accountId)) throw Error('Only Jonathan can talk to his leads directly');
   const owner = c.accountId!, lead = leadsFor(ctx, owner, true).find(l => l.id === leadId && l.mac);
   if (!lead || !ctx.hq.mac) throw Error('No linked lead');
+  if (ctx.hq.mac.projects(owner)?.find(p => p.name === lead.project)?.localState === 'draft' && !ctx.hq.studio?.enabled(owner)) throw Error('Studio requires the HQ owner signed in through Cloudflare');
   return ctx.hq.mac.talk.submit(owner, lead, text, from ?? ctx.accounts.get(owner)!.name);
 }
 export function passTalk(ctx: Ctx, c: Client, id: string) {
   if (c.out || !ctx.hq?.owns(c.accountId)) throw Error('Only the owner can decide');
   const item = messages(ctx).waiting(id, c.accountId!);
-  sendTalk(ctx, c, item.lead, item.text, `${item.manager} (held, passed on by ${ctx.accounts.get(c.accountId!)!.name})`);
+  let leadId = item.lead;
+  if (leadId.startsWith('cubby:')) {
+    const floor = ctx.ownerAppearance.messageFloor(leadId, c.accountId!);
+    const lead = floor && leadsFor(ctx, c.accountId!, true).find(l => l.floorId === floor && l.departmentIndex === undefined);
+    if (!lead) throw Error('Link this project on your Mac before passing on its message');
+    leadId = lead.id;
+  }
+  const line = sendTalk(ctx, c, leadId, item.text, `${item.manager} (held, passed on by ${ctx.accounts.get(c.accountId!)!.name})`);
+  if (line.state === 'failed') throw Error(line.error ?? 'Your Mac link is offline');
   messages(ctx).decide(id, c.accountId!, 'passed');
   hqChanged(ctx);
 }

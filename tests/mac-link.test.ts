@@ -66,6 +66,7 @@ test('approved token is bound to owner/computer, persists, owner revoke disconne
 test('--run without token exits 78 and credential files have private modes', async t => {
   const dir = home(t), logs: string[] = [];
   assert.equal(await linkCommand(['https://office.example', '--run'], dir, s => logs.push(s)), 78);
+  assert.match(logs[0], /^\d{4}-\d{2}-\d{2}T[\d:.]+Z /);
   assert.match(logs.join(''), /run `agent-office link https:\/\/office.example` once to approve this Mac/);
   assert.deepEqual(readdirSync(dir), []);
   const token = 'ao_node_' + 'a'.repeat(48); saveToken(dir, 'https://office.example', token);
@@ -81,8 +82,9 @@ test('reconnect doubles to 30 seconds forever; Access refusals keep retrying eve
   assert.equal(accessRefused(503), false);
   const stop = new AbortController(), waits: number[] = [], logs: string[] = [];
   let calls = 0;
-  const code = await reconnect('https://office.example', stop.signal, s => logs.push(s), async () => ({ access: ++calls >= 3 }), async ms => { waits.push(ms); if (waits.length === 6) stop.abort(); });
+  const code = await reconnect('https://office.example', stop.signal, s => logs.push(s), async () => ({ access: ++calls >= 3, reason: calls < 3 ? 'WebSocket close 1006' : 'HTTP 403' }), async ms => { waits.push(ms); if (waits.length === 6) stop.abort(); });
   assert.equal(code, 0); assert.deepEqual(waits, [1000,2000,300000,300000,300000,300000]);
+  assert.equal(logs[0], 'Reconnecting in 1s (WebSocket close 1006)');
   assert.match(logs.at(-1)!, /Cloudflare sign-in needed: run `cloudflared access login https:\/\/office.example`/);
 });
 test('needs refresh executes only the constant local command with no shell, discards output and ignores the exit code', async () => {

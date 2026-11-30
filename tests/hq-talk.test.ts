@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { HQTalk, talkTarget, PENDING_MS } from '../src/server/hq/talk.js';
-import { HQMessages, messages } from '../src/server/hq/messages.js';
+import { HQMessages, messages, sendManagerMessage } from '../src/server/hq/messages.js';
 import { HQMac } from '../src/server/hq/mac.js';
 import { HQ } from '../src/server/hq/index.js';
 import { Nodes } from '../src/server/nodes.js';
 import { Building } from '../src/server/building.js';
-import { Cubbies } from '../src/server/cubbies/index.js';
+import { OwnerAppearance } from '../src/server/hq/owner-appearance.js';
 import { socket } from './support/draft-board.js';
-import { sendTalk, passTalk } from '../src/server/hq/talk-handlers.js';
+import { sendTalk, passTalk, talkHandlers } from '../src/server/hq/talk-handlers.js';
 import { talkView } from '../src/server/hq/talk-views.js';
 import type { HQLead } from '../src/shared/protocol/hq.js';
 import type { Ctx } from '../src/server/office/context.js';
@@ -65,10 +65,10 @@ function fixture(t: any) {
   const hq = new HQ(dir, 'Jonathan', 'Ivan', account, building);
   let mac: HQMac;
   const nodes = new Nodes(dir, () => mac?.refresh()); t.after(() => nodes.close());
-  const cubbies = new Cubbies(dir, true, nodes, id => id, () => true, () => {});
+  const ownerAppearance = new OwnerAppearance(dir);
   hq.mac = mac = new HQMac(dir, hq, nodes, () => {});
   const floor = { id: 'hq', def: {} }, project = { id: 'project', def: { name: 'Project' } }, clients = new Map();
-  const ctx = { cfg: { dataDir: dir }, hq, nodes, cubbies, clients, floors: new Map([['hq',floor],['project',project]]), floorOf: (c: any) => c.floor, accounts: { get: account }, sendTo() {} } as unknown as Ctx;
+  const ctx = { cfg: { dataDir: dir }, hq, nodes, ownerAppearance, clients, floors: new Map([['hq',floor],['project',project]]), floorOf: (c: any) => c.floor, accounts: { get: account }, sendTo() {} } as unknown as Ctx;
   const client = (id: string) => { const c = { id, accountId: id, floor } as any; clients.set(id,c); return c; };
   const ws = socket(); nodes.attach(ws as any, mac.setup('owner','hq').token); ws.frame({ t: 'hello', host: 'test', providers: [] });
   const admit = () => { ws.frame({ t: 'hq.hello', computerId: 'mac', computerName: 'Mac' }); ws.frame({ t: 'hq.snapshot', computerId: 'mac', observedAt: Date.now(), projects: [{ project: { name: 'Project', hasMainLead: true, lead: 'private-session', departmentLeads: [{ department: 'Design', title: 'Designer', lead: 'private-dept' }] }, agents: [] }] }); };
@@ -97,7 +97,7 @@ test('admitted node only; pass on uses same relay and manager label; all client 
   const visible = talkView(f.ctx,outsider)!; assert.equal(visible.leads.length,2); assert.equal(visible.manager,false);
   for (const c of [owner,manager,outsider]) assert.doesNotMatch(JSON.stringify(talkView(f.ctx,c)),/private-session|private-dept|\/Users|sessionId|computerId/);
   f.ws.close();
-  assert.equal(f.mac.talk.view('owner','project:Project:ceo','owner')?.at(-1)?.error,'Your Mac link is offline');
+  assert.equal(f.mac.talk.view('owner','project:Project:ceo','owner')?.at(-1)?.state,'queued');
 });
 
 test('simultaneous leads correlate by UUID; no reply timeout frees only the waiting lead', t => {
@@ -110,6 +110,97 @@ test('simultaneous leads correlate by UUID; no reply timeout frees only the wait
   assert.equal(relay.view('owner', 'design', 'owner')?.at(-1)?.text, 'Design answer');
   now += PENDING_MS; relay.sweep();
   assert.equal(relay.view('owner', 'main', 'owner')?.at(-1)?.state, 'failed');
+  assert.equal(a.error, 'No reply arrived. Check the lead on your Mac');
   assert.equal(relay.accept('node', 'owner', { t: 'lead.reply', id: a.id, text: 'Late answer' }), false);
   assert.equal(relay.submit('owner', lead, 'Try again', 'Jonathan').state, 'queued');
+});
+
+test('timeout uses the admitted Mac snapshot transport before a delivery frame arrives', t => {
+  const f = fixture(t), owner = f.client('owner');
+  f.admit();
+  const at = Date.now();
+  const t3 = { status: 'idle', updatedAt: at, transport: 't3' };
+  const app = { ...t3, transport: 'app' };
+  f.ws.frame({ t: 'hq.snapshot', computerId: 'mac', observedAt: at, cofounder: t3, projects: [{
+    project: { name: 'Project', hasMainLead: true, leadStatus: t3, departmentLeads: [{ department: 'Design', title: 'Designer', leadStatus: app }] }, agents: [],
+  }] });
+  const leads = talkView(f.ctx, owner)!.leads;
+  for (const [id, expected] of [
+    ['project:Project:ceo', 'T3'],
+    [leads.find(l => l.departmentIndex === 0)!.id, 'the Claude app'],
+    ['cofounder', 'T3'],
+  ]) {
+    const line = sendTalk(f.ctx, owner, id, 'Waiting for delivery');
+    assert.equal(line.path, undefined);
+    assert.equal(line.transport, expected === 'T3' ? 't3' : 'app');
+  }
+  // A standalone relay with the same projected leads lets the timeout use a deterministic clock.
+  let now = at;
+  const relay = new HQTalk(f.dir + '/timeout', id => id === 'owner', () => 'node', () => true, () => {}, () => now);
+  const t3Line = relay.submit('owner', leads.find(l => l.id === 'cofounder')!, 'Waiting', 'Jonathan');
+  const appLine = relay.submit('owner', leads.find(l => l.departmentIndex === 0)!, 'Waiting', 'Jonathan');
+  now += PENDING_MS; relay.sweep();
+  assert.equal(t3Line.error, 'No reply arrived. Check the lead in T3');
+  assert.equal(appLine.error, 'No reply arrived. Check the lead in the Claude app');
+});
+
+test('project coworkers and visiting managers are watch-only; HQ managers retain held messages', t => {
+  const f = fixture(t), owner = f.client('owner'), manager = f.client('manager'), coworker = f.client('outsider');
+  f.admit();
+  const id = 'project:Project:ceo', turn = sendTalk(f.ctx, owner, id, 'PRIVATE_QUESTION');
+  f.ws.frame({ t: 'lead.reply', id: turn.id, text: 'PRIVATE_ANSWER' });
+  const item = sendManagerMessage(f.ctx, manager, id, 'PRIVATE_HELD');
+  assert.equal(talkView(f.ctx, manager)?.manager, true);
+  assert.equal(talkView(f.ctx, manager)?.leads.find(l => l.id === id)?.messages?.[0].id, item.id);
+  const warnings: string[] = []; f.ctx.warn = (_c, text) => { if (text) warnings.push(text); };
+  for (const viewer of [coworker, manager]) {
+    viewer.floor = f.project;
+    const view = talkView(f.ctx, viewer)!;
+    assert.equal(view.mine, false); assert.equal(view.manager, false);
+    assert.equal(view.leads.length, 2);
+    assert.ok(view.leads.every(l => l.floorId === 'project' && l.title && l.leadStatus));
+    assert.doesNotMatch(JSON.stringify(view), /PRIVATE_|conversation|messages|private-session|private-dept/);
+    const before = f.ws.sent.length;
+    talkHandlers['hq.talk'](f.ctx, viewer, { t: 'hq.talk', lead: id, text: 'forged' });
+    assert.match(warnings.at(-1)!, /Only Jonathan/);
+    assert.throws(() => sendManagerMessage(f.ctx, viewer, id, 'forged held'), /HQ only/);
+    assert.equal(f.ws.sent.length, before);
+  }
+});
+
+
+test('same-owner admitted reconnect accepts state and reply; offline grace lasts two minutes', t => {
+  let now = 0, current: string | undefined = 'old';
+  const admitted = new Map([['old', 'owner'], ['new', 'owner'], ['outsider', 'other']]);
+  const relay = new HQTalk(folder(t), id => id === 'owner', () => current, () => true, () => {}, () => now,
+    (node, owner) => admitted.get(node) === owner);
+  const a = relay.submit('owner', lead, 'Reconnect', 'Jonathan');
+  current = undefined; relay.sweep(() => false);
+  now = 119999; relay.sweep(() => false);
+  assert.equal(relay.view('owner', 'main', 'owner')?.[0].state, 'queued');
+  assert.equal(relay.accept('unadmitted', 'owner', { t: 'lead.reply', id: a.id, text: 'bad' }), false);
+  assert.equal(relay.accept('outsider', 'other', { t: 'lead.reply', id: a.id, text: 'bad' }), false);
+  assert.equal(relay.accept('outsider', 'owner', { t: 'lead.reply', id: a.id, text: 'bad' }), false);
+  current = 'new';
+  assert.equal(relay.accept('new', 'owner', { t: 'lead.state', id: a.id, state: 'working', path: 't3' }), true);
+  assert.equal(relay.accept('new', 'owner', { t: 'lead.reply', id: a.id, text: 'recovered' }), true);
+  const b = relay.submit('owner', lead, 'Offline', 'Jonathan');
+  current = undefined; relay.sweep(() => false);
+  now += 120000; relay.sweep(() => false);
+  assert.equal(relay.view('owner', 'main', 'owner')?.at(-1)?.error, 'Your Mac link is offline');
+  assert.equal(relay.accept('new', 'owner', { t: 'lead.reply', id: b.id, text: 'late' }), false);
+});
+
+test('Mac relay keeps admission enforcement when a replacement node replies to an old pending id', t => {
+  const f = fixture(t), owner = f.client('owner'); f.admit();
+  const line = sendTalk(f.ctx, owner, 'project:Project:ceo', 'Keep this across reconnect');
+  f.ws.close();
+  const replacement = socket();
+  f.nodes.attach(replacement as any, f.mac.setup('owner', 'hq').token);
+  replacement.frame({ t: 'hello', host: 'replacement', providers: [] });
+  replacement.frame({ t: 'lead.reply', id: line.id, text: 'unadmitted' });
+  assert.equal(f.mac.talk.view('owner', 'project:Project:ceo', 'owner')?.length, 1);
+  replacement.frame({ t: 'hq.hello', computerId: 'mac', computerName: 'Mac' });
+  replacement.frame({ t: 'lead.reply', id: line.id, text: 'recovered' });
+  assert.equal(f.mac.talk.view('owner', 'project:Project:ceo', 'owner')?.at(-1)?.text, 'recovered');
 });

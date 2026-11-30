@@ -99,4 +99,5 @@ export type UsageClientMsg =
 
 export type UsageServerMsg =
   | { t: 'usage'; state: UsageState }
-  | { t: 'limits'; state: LimitsByProvider };
+  | { t: 'limits'; state: LimitsByProvider }
+  | { t: 'mac.limits'; accounts: import('./mac-limits.js').MacPlanLimits[] };

@@ -1,5 +1,4 @@
-// Draft floors' client side, without a browser: what the store keeps of a draft, the pods and which
-// ones a draft uncovers, where the lead stands, and what the boards and the studio table say. The 3D
+// Draft floor state, covered pods, lead position and boards. The 3D
 // floor itself is checked in a browser by tests/drafts-ui.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +11,6 @@ Object.defineProperty(globalThis, 'localStorage', {
 });
 
 const { Store } = await import('../src/client/state/store.js');
-const { SLICES } = await import('../src/client/state/slices/index.js');
 const { drafts } = await import('../src/client/state/slices/drafts.js');
 const NO_DRAFTS = { enabled: false, canStart: false };
 const model = await import('../src/client/features/drafts/model.js');
@@ -25,10 +23,9 @@ function kept(state: unknown) {
   s.apply({ t: 'drafts', state } as never);
   return s.drafts;
 }
-const here = { id: 'draft-1', name: 'Kindly', createdAt: 1, online: true, designers: 1, boards: { ideas: [], decisions: [], plan: [], screens: [], brand: { colors: [] } } };
+const here = { id: 'draft-1', name: 'Kindly', createdAt: 1, online: true, boards: { ideas: [], decisions: [], plan: [], screens: [], brand: { colors: [] } } };
 
-test('the slice follows cubbies, and starts with no drafts', () => {
-  assert.equal(SLICES[SLICES.findIndex(s => 'cubbies' in (s.on ?? {})) + 1], drafts);
+test('the draft slice starts empty', () => {
   assert.deepEqual(new Store([drafts]).drafts, NO_DRAFTS);
 });
 
@@ -42,7 +39,7 @@ test('the store keeps nothing of a draft while the feature is off, and only clea
       ...here,
       name: '  Kindly \n  app ',
       leadName: 'Nova',
-      designers: 9,
+      ownerColor: "#1e40c8",
       boards: {
         decisions: ['One', 42, '', 'Two'],
         plan: 'not a list',
@@ -54,7 +51,7 @@ test('the store keeps nothing of a draft while the feature is off, and only clea
   assert.equal(s.enabled, true);
   assert.equal(s.canStart, true);
   assert.equal(s.here?.name, 'Kindly app');
-  assert.equal(s.here?.designers, 2, 'two pods at most');
+  assert.equal(s.here?.ownerColor, '#1e40c8');
   assert.deepEqual(s.here?.boards.decisions, ['One', 'Two']);
   assert.deepEqual(s.here?.boards.plan, []);
   assert.deepEqual(s.here?.boards.screens, [{ id: 'Home', title: 'Home', status: 'approved', feedback: [] }, { id: 'Odd', title: 'Odd', status: 'sketch', feedback: [] }]);
@@ -110,7 +107,7 @@ test('the cards each board shows, their badges, and when a sent note has landed'
 });
 
 test('arriving on a floor takes its drafts piece, and a floor without one has none', () => {
-  const s = new Store(SLICES);
+  const s = new Store([drafts]);
   s.floor = 'draft-1';
   drafts.enter!(s, { drafts: { enabled: true, canStart: true, here } } as never);
   assert.equal(s.drafts.here?.id, 'draft-1');
@@ -118,21 +115,10 @@ test('arriving on a floor takes its drafts piece, and a floor without one has no
   assert.deepEqual(s.drafts, NO_DRAFTS);
 });
 
-test('four pods of four desks, nearest the studio table first, uncovered two at most', () => {
+test('the four covered pods contain all 16 office desks', () => {
   assert.equal(model.PODS.length, 4);
-  assert.deepEqual(model.PODS.flatMap((p) => p.desks.map((d) => d.id)).sort(), DESKS.map((d) => d.id).sort());
-  for (const p of model.PODS) {
-    assert.equal(p.desks.length, 4);
-    for (const d of p.desks) assert.ok(Math.abs(d.x - p.x) < p.width / 2 && Math.abs(d.z - p.z) < p.depth / 2, `${d.id} is under its pod's sheet`);
-  }
-  const dist = (p: { x: number; z: number }) => Math.hypot(p.x - model.STUDIO.x, p.z - model.STUDIO.z);
-  const order = model.PODS_BY_STUDIO.map(dist);
-  assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.equal(model.uncoveredPods(0).size, 0);
-  assert.deepEqual([...model.uncoveredPods(1)], [model.PODS_BY_STUDIO[0].id]);
-  assert.equal(model.uncoveredPods(2).size, 2);
-  assert.equal(model.uncoveredPods(7).size, 2);
-  assert.equal(model.uncoveredPods(Number.NaN).size, 0);
+  for (const pod of model.PODS) assert.equal(pod.desks.length, 4);
+  assert.deepEqual(model.PODS.flatMap(p => p.desks.map(d => d.id)).sort(), DESKS.map(d => d.id).sort());
 });
 
 test('the studio table stands where the whiteboard does; the lead greets you outside the doors, then waits behind it', () => {
@@ -150,14 +136,10 @@ test('the studio table stands where the whiteboard does; the lead greets you out
   assert.equal(model.walkedPast(ELEVATOR.x - 7, ELEVATOR_FRONT + 1), true);
 });
 
-test('the lead’s name and greeting, and what E does at the table', () => {
-  assert.equal(model.leadName({ leadName: 'Nova' }), 'Nova');
-  assert.equal(model.leadName({}, 'Atlas'), 'Atlas');
+test('the draft lead name and greeting are bounded', () => {
+  assert.equal(model.leadName({ leadName: ' Nova ' }), 'Nova');
   assert.equal(model.leadName(undefined), 'Your lead');
-  assert.equal(model.leadName({ leadName: 'A very long lead name indeed' }).length, 20);
   assert.equal(model.greeting({ name: 'Kindly' }), 'Welcome to Kindly');
-  assert.deepEqual(model.studioAction({ cubbyId: 'c1' }, 'Nova'), { label: 'Talk to Nova', talk: true });
-  assert.deepEqual(model.studioAction({}, 'Nova'), { label: 'Set up', talk: false });
 });
 
 test('the boards: Decisions, Plan and Screens in the Issues, Task queue and PR places, Ideas over Services, each saying what to expect', () => {

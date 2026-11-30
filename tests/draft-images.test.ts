@@ -1,16 +1,18 @@
+import { kickoffDocuments } from '../src/server/drafts/documents.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { studioFixture } from './support/studio.js';
+import type { ProjectResult } from '../src/shared/protocol/studio.js';
 import { mkdirSync, mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { cleanImage } from '../src/server/drafts/image-format.js';
 import { readDesign, localDesign } from '../src/server/cubbies/local/design.js';
-import { DraftImages } from '../src/server/cubbies/design-images.js';
+import { DraftImages } from '../src/server/drafts/design-images.js';
 import { DRAFT_LIMITS } from '../src/shared/protocol/drafts.js';
 import { cleanDraftBoards } from '../src/server/drafts/boards.js';
 import { draftImageRoute } from '../src/server/http/routes/draft-images.js';
-import { boardFixture, png, pngChunk, jpeg, webp, webpChunk, imageFrames } from './support/draft-board.js';
+import { png, pngChunk, jpeg, webp, webpChunk, imageFrames } from './support/draft-board.js';
 
 test('PNG strips EXIF/GPS and text without changing retained chunks; malformed and non-images fail', () => {
   const dirty = Buffer.concat([png.subarray(0, 33), pngChunk('eXIf', Buffer.from('EXIF GPS private')), pngChunk('tEXt', Buffer.from('private')), png.subarray(33)]);
@@ -61,7 +63,7 @@ test('local images use content not extension and reject symlinks, traversal, ove
 test('chunks are ordered, bounded, hashed, checked against mime and current board references', () => {
   const image = cleanImage(Buffer.concat([png.subarray(0, -12), pngChunk('IDAT', Buffer.alloc(100_000)), png.subarray(-12)]));
   const boards = cleanDraftBoards({ screens: [{ title: 'Big', status: 'review', image: image.meta }] });
-  const store = new DraftImages(), frames = imageFrames('draft', image); store.boards(boards);
+  const store = new DraftImages(), frames = imageFrames(image); store.boards(boards);
   assert.ok(frames.length > 1); assert.ok(frames.every(f => Buffer.byteLength(JSON.stringify(f)) < 64 * 1024));
   store.accept(frames[1]); assert.equal(store.get(image.meta.hash), undefined);
   frames.forEach(f => store.accept(f)); assert.deepEqual(store.get(image.meta.hash)?.bytes, image.bytes);
@@ -74,34 +76,44 @@ test('chunks are ordered, bounded, hashed, checked against mime and current boar
   assert.equal(store.accept({ ...frames[0], total: 99999 }), false);
 });
 
-test('office images are owner-only HTTP, no-store, removed with cards, floor and kickoff; never public', async t => {
-  const f = boardFixture(t); f.upload();
-  const ctx: any = { drafts: f.drafts, cubbies: f.cubbies, floors: new Map([[f.def.id, { def: f.def }]]) };
-  const get = (owner: string, hash = f.image.meta.hash) => {
-    const r: any = { status: 0, headers: {}, body: undefined, writeHead(status: number, headers: any) { this.status = status; this.headers = headers; return this; }, end(body: any) { this.body = body; } };
-    draftImageRoute.handle(ctx, { res: r, path: `/api/drafts/${f.def.id}/images/${hash}`, session: { account: { id: owner } } } as any); return r;
+test('Studio images require the owner and an admitted link and are cleared on Open floor', async t => {
+  const f = studioFixture(t), image = cleanImage(png);
+  const project = { name: 'Studio Test', hasMainLead: true, departmentLeads: [], localState: 'draft' };
+  const boards = cleanDraftBoards({ ideas: [{ id: 'idea', title: 'Idea', note: 'Explore it' }],
+    screens: [{ id: 'welcome', title: 'Welcome', status: 'approved', image: image.meta, feedback: [{ id: 'note', text: 'Looks good', at: 123 }] }] });
+  const publish = (draft: unknown) => f.ws.frame({ t: 'hq.snapshot', computerId: 'mac', observedAt: Date.now(), projects: [{ project, agents: [], draft }] });
+  const upload = () => imageFrames(image).forEach(chunk => f.ws.frame({ ...chunk, t: 'hq.image', projectIndex: 0, computerId: 'mac' }));
+  publish(boards); upload();
+  assert.equal(f.building.list().some(r => r.draft), false);
+  f.admit(); publish(boards);
+  const floor = f.building.list().find(r => r.draft)!;
+  const get = (owner: string, hash = image.meta.hash) => {
+    const res: any = { status: 0, headers: {}, body: undefined, writeHead(status: number, headers: any) { this.status = status; this.headers = headers; return this; }, end(body: any) { this.body = body; } };
+    draftImageRoute.handle(f.ctx, { res, path: `/api/drafts/${floor.id}/images/${hash}`, session: { account: { id: owner } } } as any);
+    return res;
   };
-  const ok = get('alice'); assert.equal(ok.status, 200); assert.deepEqual(ok.body, png);
-  assert.equal(ok.headers['Cache-Control'], 'private, no-store'); assert.equal(ok.headers['X-Content-Type-Options'], 'nosniff'); assert.equal(ok.headers['Content-Security-Policy'], "default-src 'none'");
-  assert.equal(get('bob').status, 404); assert.deepEqual(get('bob').body, get('alice', '0'.repeat(64)).body);
-  f.publish({}); assert.equal(get('alice').status, 404);
-  f.publish(f.boards); f.upload();
-  await f.drafts.kickoff(f.def.id, 'Board', 'alice', f.cubbies);
-  assert.equal(get('alice').status, 404);
-  assert.equal((f.cubbies as any).images.size, 0);
-  f.publish(f.boards); f.upload(); assert.equal((f.cubbies as any).images.size, 0);
-  const bytes = execFileSync('git', ['--git-dir', path.join(f.dir, 'remotes/board.git'), 'show', 'main:design/screens/welcome.png']);
-  assert.deepEqual(bytes, png);
-  const read = (file: string) => execFileSync('git', ['--git-dir', path.join(f.dir, 'remotes/board.git'), 'show', 'main:' + file], { encoding: 'utf8' });
-  assert.match(read('docs/BRIEF.md'), /Explore it/); assert.match(read('docs/FEEDBACK.md'), /Looks good/); assert.match(read('design/SCREENS.md'), /screens\/welcome.png/);
-});
+  assert.equal(get('owner').status, 404);
+  upload();
+  const ok = get('owner'); assert.equal(ok.status, 200); assert.deepEqual(ok.body, png);
+  assert.equal(ok.headers['Cache-Control'], 'private, no-store');
+  assert.equal(ok.headers['X-Content-Type-Options'], 'nosniff');
+  assert.equal(ok.headers['Content-Security-Policy'], "default-src 'none'");
+  for (const other of ['manager', 'coworker']) {
+    assert.equal(get(other).status, 404);
+    assert.deepEqual(get(other).body, get('owner', '0'.repeat(64)).body);
+  }
+  publish({}); assert.equal(get('owner').status, 404);
+  publish(boards); upload();
+  assert.equal(get('owner').status, 200);
+  const repo = 'owner/studio-test';
+  f.building.addLocal({ id: 'open', name: project.name, dir: path.join(f.dir, 'open'), repo, addedBy: 'Jonathan', addedAt: Date.now() });
+  await f.studio.publicFloor('owner', { project: project.name, repo } as ProjectResult);
+  assert.equal(get('owner').status, 404);
 
-test('removed drafts and cubbies clear retained images; sleeping computers retain them', t => {
-  const f = boardFixture(t); f.upload(); f.ws.close();
-  assert.ok(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash));
-  f.cubbies.records.rows.delete(f.setup.id); f.cubbies.refresh(); assert.equal((f.cubbies as any).images.size, 0);
-  const g = boardFixture(t); g.upload(); g.building.remove(g.def.id, 'alice'); g.cubbies.refresh();
-  assert.equal((g.cubbies as any).images.size, 0);
+  const docs = kickoffDocuments('Board', boards, hash => hash === image.meta.hash ? image : undefined);
+  assert.deepEqual(docs['design/screens/welcome.png'], png);
+  assert.match(String(docs['docs/BRIEF.md']), /Explore it/);
+  assert.match(String(docs['docs/FEEDBACK.md']), /Looks good/);
 });
 
 test('only sixteen referenced images fit in local publication and office memory', t => {
@@ -116,7 +128,7 @@ test('only sixteen referenced images fit in local publication and office memory'
   const local = localDesign(dir); assert.equal(local.images.size, DRAFT_LIMITS.images);
   assert.equal(local.boards.screens.filter(s => s.image).length, DRAFT_LIMITS.images);
   const store = new DraftImages(); store.boards(local.boards);
-  for (const img of local.images.values()) imageFrames('floor', img).forEach(f => store.accept(f));
+  for (const img of local.images.values()) imageFrames(img).forEach(f => store.accept(f));
   assert.equal((store as any).complete.size, DRAFT_LIMITS.images);
 });
 
@@ -124,51 +136,12 @@ test('image sending retries backpressure without skipping chunks and stops on di
   const { sendDesignImages } = await import('../src/server/cubbies/local/design.js');
   const image = cleanImage(Buffer.concat([png.subarray(0, -12), pngChunk('IDAT', Buffer.alloc(100_000)), png.subarray(-12)]));
   const sent = new Set<string>(), frames: any[] = []; let attempts = 0;
-  await sendDesignImages('floor', [image], sent, f => { if (++attempts === 2) return false; frames.push(f); return true; }, () => true);
+  await sendDesignImages([image], sent, f => { if (++attempts === 2) return false; frames.push(f); return true; }, () => true);
   assert.deepEqual(frames.map(f => f.index), [0, 1, 2]); assert.equal(sent.size, 1);
   assert.deepEqual(Buffer.from(frames.map(f => f.data).join(''), 'base64'), image.bytes);
   sent.clear(); let current = true;
-  await sendDesignImages('floor', [image], sent, () => { current = false; return false; }, () => current);
+  await sendDesignImages([image], sent, () => { current = false; return false; }, () => current);
   assert.equal(sent.size, 0);
-});
-
-test('image contents must match the declared mime, and unadmitted computers cannot upload', t => {
-  const f = boardFixture(t), store = new DraftImages();
-  store.boards(cleanDraftBoards({ screens: [{ title: 'Pretend JPEG', status: 'review', image: { ...f.image.meta, mime: 'image/jpeg' } }] }));
-  imageFrames(f.def.id, f.image).forEach(frame => store.accept({ ...frame, mime: 'image/jpeg' }));
-  assert.equal(store.get(f.image.meta.hash), undefined);
-  f.ws.close(); f.cubbies.dropDraftImages(f.def.id);
-  f.upload(); assert.equal(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash), undefined);
-  const node = f.nodes.invite('Other computer', 'private', 'bob', true);
-  const { ws } = f;
-  // The node extension independently binds node id and account to the admitted cubby.
-  f.nodes.extension?.(node.id, 'bob', imageFrames(f.def.id, f.image)[0]);
-  assert.equal(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash), undefined);
-  assert.equal(ws.readyState, 3);
-});
-
-test('failed kickoff rolls back binary export and retains draft images for a retry', async t => {
-  const f = boardFixture(t); f.upload();
-  const launch = f.building.launchDraft.bind(f.building);
-  f.building.launchDraft = () => { throw Error('Persistence failure'); };
-  await assert.rejects(f.drafts.kickoff(f.def.id, 'Board', 'alice', f.cubbies), /save kickoff/);
-  assert.deepEqual(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash)?.bytes, png);
-  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: f.def.dir, encoding: 'utf8' }), '');
-  assert.equal(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: f.def.dir, encoding: 'utf8' }).trim(), '1');
-  const { existsSync } = await import('node:fs');
-  assert.equal(existsSync(path.join(f.def.dir, 'design')), false);
-  assert.equal(existsSync(path.join(f.dir, 'remotes/board.git')), false);
-  f.building.launchDraft = launch;
-  await f.drafts.kickoff(f.def.id, 'Board', 'alice', f.cubbies);
-  assert.equal(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash), undefined);
-});
-
-test('owner board exposes an image URL only when its bytes are ready to serve', t => {
-  const f = boardFixture(t);
-  const view = () => f.drafts.state(f.def.id, 'alice', f.cubbies).here!.boards.screens[0];
-  assert.equal(view().image, undefined);
-  f.upload(); assert.deepEqual(view().image, f.image.meta);
-  f.publish({}); assert.equal(f.cubbies.draftImage(f.def.id, 'alice', f.image.meta.hash), undefined);
 });
 
 test('the 16-megapixel cap rejects oversize PNG, JPEG, WebP and board metadata before publication', () => {
