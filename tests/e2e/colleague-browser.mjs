@@ -96,13 +96,11 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
 
 async function openMenu(page) {
   await page.bringToFront();
-  const toggle = page.getByRole('button', { name: 'Menu', exact: true });
-  if (await toggle.getAttribute('aria-expanded') !== 'true') {
-    if (await page.evaluate(() => window.__office.player.hasMouse)) await page.keyboard.press('Tab');
-    else await toggle.click();
-  }
   const panel = page.getByRole('menu', { name: 'Menu', exact: true });
+  // Tab opens the office menu even while a recently closed window is returning pointer lock.
+  if (!(await panel.isVisible())) await page.keyboard.press('Tab');
   await panel.waitFor();
+  await page.waitForFunction(() => document.pointerLockElement === null);
   return panel;
 }
 
