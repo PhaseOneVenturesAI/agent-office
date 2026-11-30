@@ -109,7 +109,7 @@ export class HQMac {
     for (const node of this.admitted.keys()) {
       if (this.nodes.isOnline(node)) {
         const owner = this.records.get(node)?.owner;
-        if (owner && this.hq.owns(owner)) this.nodes.sendSigned(node, () => this.limits.demand(owner));
+        if (owner) this.limits.request(owner, frame => this.nodes.sendSigned(node, () => frame));
         continue;
       }
       const r = this.records.get(node);
@@ -194,7 +194,7 @@ export class HQMac {
       const binding = { t: 'hq.ready' as const, computerId: r.computerId!, owner, floor: r.floor, connection: randomUUID() };
       if (this.nodes.sendSigned(nodeId, key => ({ ...binding, signature: macSignature(key, binding) }))) {
         this.admitted.set(nodeId, short(f.computerName, 60) || 'Mac');
-        this.nodes.sendSigned(nodeId, () => this.limits.demand(owner));
+        this.limits.request(owner, frame => this.nodes.sendSigned(nodeId, () => frame));
         this.changed();
       }
       return true;

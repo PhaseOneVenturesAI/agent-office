@@ -12,16 +12,16 @@ export class MacLimits {
 
   constructor(private viewers?: MacLimitsViewers, private now = Date.now) {}
 
-  demand(account: string): MacLimitsWanted {
-    return { t: 'hq.limits.wanted', wanted: !!this.viewers?.owns(account) && this.viewers.watching(account) };
+  request(account: string, send: (frame: MacLimitsWanted) => void) {
+    if (this.viewers?.owns(account)) send({ t: 'hq.limits.wanted', wanted: this.viewers.watching(account) });
   }
 
   accept(node: string, owner: string, raw: unknown) {
-    if (!this.demand(owner).wanted) return;
+    if (!this.viewers?.owns(owner) || !this.viewers.watching(owner)) return;
     const frame = cleanMacLimits(raw, this.now());
     if (!frame) return;
     this.samples.set(node, { owner, accounts: frame.accounts, received: this.now() });
-    this.viewers?.publish(owner, this.view(owner));
+    this.viewers.publish(owner, this.view(owner));
   }
 
   view(account?: string): MacPlanLimits[] {
