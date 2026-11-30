@@ -61,7 +61,8 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
       await page.route('**/api/cf-login', route => route.continue({ headers: { ...route.request().headers(), 'cf-access-jwt-assertion': sandbox.tokenFor(account) } }));
       await page.goto('/lite');
       await page.waitForURL(`${url}/lite`);
-      await page.locator('#floor option').first().waitFor({ state: 'attached' });
+      // The initial "No floors yet" option can render before the authenticated welcome.
+      await page.locator('#floor option[value="plimbo"]').waitFor({ state: 'attached' });
     } else {
       const response = await context.request.post('/api/login', { data: { name: account.name, password: sandbox.password } });
       assert.equal(response.status(), 200, `password login for ${account.name}`);
