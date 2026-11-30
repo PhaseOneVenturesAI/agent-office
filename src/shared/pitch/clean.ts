@@ -26,7 +26,7 @@ export function pitchImage(v: any): DraftImage | undefined {
   return { hash: v.hash, mime: v.mime, width: v.width, height: v.height };
 }
 /** Shared boundary cleaner: used by the computer, relay and browser. Never forwards arbitrary fields. */
-export function cleanPitch(raw: any): Pitch | undefined {
+export function cleanPitch(raw: any, allowOfficeDecisions = false): Pitch | undefined {
   if (!raw || !['building', 'ready'].includes(raw.status)) return;
   const department = text(raw.department, 60), lead = text(raw.lead, 80), version = text(raw.version, 64);
   if (!department || !lead || !version) return;
@@ -44,6 +44,6 @@ export function cleanPitch(raw: any): Pitch | undefined {
     pieces.push({ id: p.id, kind: p.kind, title, notes: (Array.isArray(p.notes) ? p.notes.slice(0, 8) : []).map((v: unknown) => text(v, 300)).filter(Boolean),
       images, ...(img ? { image: img } : {}), ...(url ? { url } : {}), ...(youtube ? { youtube } : {}), ...(stamp ? { stamp } : {}) });
   }
-  return { department, lead, status: raw.status, version, pieces, ...cleanPitchFlow(raw) };
+  return { department, lead, status: raw.status, version, pieces, ...cleanPitchFlow(raw, allowOfficeDecisions) };
 }
 export const pitchImages = (p?: Pitch) => [...(p?.pieces.flatMap(c => [...(c.image ? [c.image] : []), ...c.images]) ?? []), ...(p?.directions?.flatMap(d => d.image ? [d.image] : []) ?? [])];

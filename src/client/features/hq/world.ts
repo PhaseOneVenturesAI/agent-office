@@ -1,6 +1,7 @@
 import { taskBoard } from './task-board';
 import * as THREE from 'three';
 import { departmentLabel } from './labels';
+import { portfolioSignals } from '../../shared/hq/portfolio';
 import type { HQProject, HQView } from '../../../shared/protocol/hq';
 import { ELEVATOR_FRONT } from '../../../shared/layout';
 import type { Fixture } from '../../world/office/fixture';
@@ -62,12 +63,24 @@ export class HQWorld {
         if (i < shown.length - 1) { c.fillStyle = '#decfbb'; c.fillRect(x + cw - 14, 112, 2, h - 136); }
         c.fillStyle = INK; c.font = 'bold 72px sans-serif';
         fitText(c, p.title ?? p.name, x + 8, 180, cw - 32);
+        const { status, doing, blocked, waiting, first } = portfolioSignals(p, view.leads);
+        c.font = 'bold 46px sans-serif';
+        fitText(c, p.hasMainLead ? `CEO · ${status}` : status, x + 8, 250, cw - 32);
         c.font = '40px sans-serif';
-        let y = 248;
-        if (p.hasMainLead) { c.fillText('CEO', x + 8, y); y += 41; }
-        for (const d of p.departmentLeads) {
-          fitText(c, departmentLabel(d), x + 8, y, cw - 32); y += 41;
-        }
+        if (doing) fitText(c, doing, x + 8, 294, cw - 32);
+        fitText(c, `Blocked · ${blocked}`, x + 8, 347, cw - 32);
+        fitText(c, `Needs you · ${waiting}`, x + 8, 402, cw - 32);
+        if (first) fitText(c, first, x + 8, 446, cw - 32);
+        c.fillStyle = '#635969';
+        const columns = p.departmentLeads.length > 4 ? 2 : 1;
+        const columnWidth = cw / columns, fontSize = columns === 1 ? 40 : 33;
+        p.departmentLeads.forEach((d, index) => {
+          const column = index % columns, row = Math.floor(index / columns), label = departmentLabel(d);
+          c.font = `${fontSize}px sans-serif`;
+          const width = columnWidth - 28;
+          if (c.measureText(label).width > width) c.font = `${Math.max(22, Math.floor(fontSize * width / c.measureText(label).width))}px sans-serif`;
+          fitText(c, label, x + 8 + column * columnWidth, 484 + row * 37, width);
+        });
       });
     }, 3072);
     wall.position.set(-5, 4.2, -12.78); this.group.add(wall);

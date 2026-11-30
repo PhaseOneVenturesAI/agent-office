@@ -1,6 +1,6 @@
 import { hqPlates } from './plates';
 import { declutter } from '../cubbies/personal-agents/declutter';
-import { HandShade } from './hand';
+import { LeadSignals, raiseLeadHand } from './lead-signals';
 import * as THREE from 'three';
 import type { Ctx } from '../../core/context';
 import type { HQLeadDeps } from './leads';
@@ -15,7 +15,7 @@ import { needsLabel } from '../../../shared/protocol/hq';
 /** Per-viewer project-floor overlay. Ordinary cubby state is never changed. */
 export function projectLive(ctx: Ctx, deps: HQLeadDeps) {
   const group = new THREE.Group(); group.name = 'hq-project-live'; ctx.scene.add(group);
-  const shade = new HandShade(), overridden = new Map<PersonalPerson, string>();
+  const signals = new LeadSignals(), departments = new LeadSignals(), overridden = new Map<PersonalPerson, string>();
   let key = '', faces: Face[] = [], people: PersonalPerson[] = [], targets: LeadTarget[] = [];
   ctx.usables.add({ usable: () => group.visible ? targets : [], pickable: () => group });
   ctx.ticks.add('world', f => {
@@ -23,7 +23,7 @@ export function projectLive(ctx: Ctx, deps: HQLeadDeps) {
     const rooms = deps.cubbies().rooms();
     const next = group.visible ? JSON.stringify([store.floor, store.cubbies.cubbies, [...rooms.keys()]]) : '';
     if (key !== next) {
-      key = next; faces.forEach(f => f.dispose()); people.forEach(p => p.dispose()); disposeTree(group); group.clear(); faces = []; people = []; targets = [];
+      key = next; departments.clear(); faces.forEach(f => f.dispose()); people.forEach(p => p.dispose()); disposeTree(group); group.clear(); faces = []; people = []; targets = [];
       if (group.visible) for (const room of rooms.values()) {
         const info = store.cubbies.cubbies.find(c => c.slot === room.place.slot), lead = info?.hqLead?.lead;
         if (!lead) continue;
@@ -42,7 +42,8 @@ export function projectLive(ctx: Ctx, deps: HQLeadDeps) {
         for (const d of info?.hqLead?.departments ?? []) {
           if (!info?.interior) continue;
           const model = new PersonalPerson(d.title, info.ownerColor ?? '#5b3cc4', info.interior.look);
-          model.setUniform(info.ownerName, d.projectTitle ?? d.project, personalRole({ department: d.role }), info.ownerColor ?? '#5b3cc4', d.role); model.setDoing(d.role);
+          model.setUniform(info.ownerName, d.projectTitle ?? d.project, personalRole({ department: d.role }), info.ownerColor ?? '#5b3cc4', d.role); model.setDoing(statusText(d));
+          departments.set(model, d, info.ownerColor);
           // Standing spaces between existing cubby furniture; never move or replace its helpers.
           const spots = [[-.65, -.9], [-1.7, 0], [-1.25, .85], [.9, 0], [1.75, .15], [.9, 1.15], [-.7, -1.6], [.1, -.9]];
           const [x, z] = spots[d.departmentIndex!];
@@ -55,20 +56,17 @@ export function projectLive(ctx: Ctx, deps: HQLeadDeps) {
     }
     const active = new Set<PersonalPerson>();
     for (const room of group.visible ? rooms.values() : []) {
-      const lead = store.cubbies.cubbies.find(c => c.slot === room.place.slot)?.hqLead?.lead, model = room.leadBody();
+      const info = store.cubbies.cubbies.find(c => c.slot === room.place.slot), lead = info?.hqLead?.lead, model = room.leadBody();
       if (!lead || !model) continue;
       active.add(model);
       if (!overridden.has(model)) overridden.set(model, model.root.getObjectByName('personal-nameplate')?.userData.lines?.[1] ?? '');
-      shade.set(model, lead.needsYou && !!lead.needs?.stale);
-      model.root.userData.handRaised = lead.needsYou;
+      signals.set(model, lead, info.ownerColor);
       model.setDoing(statusText(lead));
-      if (lead.needsYou) {
-        model.rig.armL.rotation.z = -2.5; model.rig.armL.rotation.x = -.25;
-      }
+      raiseLeadHand(model);
     }
-    for (const [model, text] of overridden) if (!active.has(model)) { shade.set(model, false); model.setDoing(text); model.root.userData.handRaised = false; overridden.delete(model); }
+    for (const [model, text] of overridden) if (!active.has(model)) { signals.set(model); model.setDoing(text); overridden.delete(model); }
     if (group.visible) {
-      people.forEach(p => p.update(f.dt, f.t));
+      people.forEach(p => { p.update(f.dt, f.t); raiseLeadHand(p); });
       const roots: THREE.Object3D[] = people.map(p => p.root);
       for (const room of rooms.values()) if (store.cubbies.cubbies.find(c => c.slot === room.place.slot)?.hqLead) {
         room.group.traverseVisible(o => { if (o.children.some(c => c.name === 'personal-nameplate')) roots.push(o); });

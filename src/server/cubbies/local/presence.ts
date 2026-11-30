@@ -12,7 +12,7 @@ import { alive } from './lock.js';
 // schema 1). Presence only: provider, role, a short title, folder, branch and process id. A record
 // counts only while its process is alive, so a crashed worker never lingers in the cubby.
 
-export interface PresenceAgent { agent: CubbyAgent; pid: number }
+export interface PresenceAgent { agent: CubbyAgent; pid: number; folder: string; lead?: string }
 
 const PROVIDERS: Record<string, string> = { codex: 'codex', kimi: 'kimi', 'claude-personal': 'claude', 'claude-phase-one': 'claude', claude: 'claude' };
 
@@ -44,7 +44,7 @@ export function presence(roots: readonly string[], dir = runsDir(), isAlive: (pi
     const role = cubbyRole(r.role, r.readOnly, r.kind);
     const tool = PROVIDERS[r.provider] ?? 'agent';
     out.push({
-      pid: r.pid,
+      pid: r.pid, folder, ...(typeof r.lead === 'string' && r.lead.length <= 256 ? { lead: r.lead } : {}),
       agent: {
         ...presenceWork(r, file),
         tool,

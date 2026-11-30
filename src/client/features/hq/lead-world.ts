@@ -1,5 +1,6 @@
 import { hqDeclutter } from './plates';
-import { HandShade } from './hand';
+import { LeadSignals, raiseLeadHand } from './lead-signals';
+import { leadStatusLabel } from '../../shared/hq/portfolio';
 import { HQHelpers } from './helpers';
 import { asOf, needsPlate } from '../../../shared/protocol/hq';
 import { leadMessageBadge } from './messages';
@@ -22,13 +23,13 @@ export function bodySpot(lead: HQLead) {
   return deskSpot(lead);
 }
 export function statusText(lead: HQLead) {
-  const role = [lead.role, lead.doing ?? (lead.leadStatus ? ({ busy: 'working', idle: 'idle', off: 'offline', unknown: 'status unknown' }[lead.leadStatus.status]) : ''), lead.working ? `${lead.working} ${lead.mac ? (lead.working === 1 ? 'helper' : 'helpers') : 'working'}` : ''].filter(Boolean).join(' · ');
+  const role = [lead.role, lead.doing ?? (lead.leadStatus ? leadStatusLabel(lead.leadStatus).toLowerCase() : ''), lead.working ? `${lead.working} ${lead.mac ? (lead.working === 1 ? 'helper' : 'helpers') : 'working'}` : ''].filter(Boolean).join(' · ');
   return leadMessageBadge(lead) ?? (lead.needsYou ? `${role} · ✋ ${needsPlate(lead.needs)}` : role);
 }
 /** A real, readable card in the spot the lead left. E opens its conversation and Go there. */
 export function statusCard(lead: HQLead, text: string, small = false) {
   const pending = leadMessageBadge(lead);
-  const n = lead.needs, count = n ? n.open === null ? 'Needs you · unknown' : `${n.open} need you` : 'Needs you';
+  const n = lead.needs, count = n ? n.open === null ? 'Needs you · unknown' : `${n.open}${n.partial ? '+' : ''} need you` : 'Needs you';
   const badge = pending ?? (lead.needsYou ? `✋ ${count}${n?.stale ? ` · as of ${asOf(n.at)}` : ''}` : undefined);
   const face = new Face(small ? 1.5 : 1.8, small ? .36 : .75, 768);
   face.draw(JSON.stringify([lead.id, text, badge, lead.needsYou]), (c, w, h) => {
@@ -52,15 +53,15 @@ export function statusCard(lead: HQLead, text: string, small = false) {
 export class HQLeadWorld {
   readonly group = new THREE.Group();
   readonly targets: LeadTarget[] = [];
-  private shade = new HandShade();
+  private signals = new LeadSignals();
   private helpers = new HQHelpers();
-  private people: { model: PersonalPerson; lead: HQLead }[] = [];
+  private people: PersonalPerson[] = [];
   private faces: Face[] = [];
   constructor() { this.group.name = 'hq-leads'; }
   clear() {
-    this.shade.clear();
+    this.signals.clear();
     this.helpers.clear();
-    this.people.forEach(p => { p.model.dispose(); }); this.people = [];
+    this.people.forEach(p => { p.dispose(); }); this.people = [];
     this.faces.forEach(f => f.dispose()); this.faces = [];
     disposeTree(this.group); this.group.clear(); this.targets.length = 0;
   }
@@ -74,9 +75,9 @@ export class HQLeadWorld {
         model.setUniform(view.ownerName, lead.projectTitle ?? lead.project, personalRole({ department: lead.role }, lead.role === 'CEO'), view.ownerColor, lead.role);
         model.setDoing(statusText(lead)); model.root.position.set(spot.x, 0, spot.z); model.root.name = `hq-body-${lead.id}`;
         model.root.userData.leadId = lead.id;
-        this.shade.set(model, !!lead.needs?.stale && lead.needsYou);
+        this.signals.set(model, lead, view.ownerColor);
         (model.root.getObjectByName('personal-nameplate') as THREE.Sprite).material.depthTest = true;
-        this.people.push({ model, lead }); this.group.add(model.root); this.target(model.root, lead, spot.x, spot.z);
+        this.people.push(model); this.group.add(model.root); this.target(model.root, lead, spot.x, spot.z);
       }
       if (lead.needsYou) {
         const glow = new THREE.Mesh(new THREE.CircleGeometry(1.35, 48), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: lead.needs?.stale ? .08 : .22, depthWrite: false }));
@@ -91,12 +92,11 @@ export class HQLeadWorld {
     object.userData.interact = it; this.targets.push(it);
   }
   update(dt: number, t: number, camera: THREE.Camera) {
-    for (const { model, lead } of this.people) {
+    for (const model of this.people) {
       model.update(dt, t);
-      if (lead.needsYou) { model.rig.armL.rotation.z = -2.5; model.rig.armL.rotation.x = -.25; }
-      model.root.userData.handRaised = lead.needsYou;
+      raiseLeadHand(model);
     }
     this.helpers.update(dt, t);
-    hqDeclutter(this.people.map(p => p.model.root), this.helpers.roots, this.faces.map(f => f.mesh), camera);
+    hqDeclutter(this.people.map(p => p.root), this.helpers.roots, this.faces.map(f => f.mesh), camera);
   }
 }

@@ -44,7 +44,7 @@ export class PitchDecisions {
       const cost = current.costs?.find(c => c.id === msg.id);
       if (!cost || cost.status !== 'asked' || row.costs.some(c => c.id === cost.id)) throw Error('Choose a current unanswered cost card');
       if (msg.action === 'ok' && (!p.budget || cost.estimate > pitchSpend(current).remaining)) throw Error('This cost exceeds the remaining session budget');
-      row.costs.push({ ...cost, status: msg.action === 'ok' ? 'ok' : 'declined' });
+      row.costs.push(msg.action === 'ok' ? { ...cost, status: 'ok', confirmation: 't3' } : { ...cost, status: 'declined' });
       text = costText(cost, msg.action === 'ok');
     }
     this.rows[key] = row; this.save();

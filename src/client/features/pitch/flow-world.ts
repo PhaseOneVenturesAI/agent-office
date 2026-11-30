@@ -3,7 +3,7 @@ import { MEETING_TABLE as T, MEETING_ROOM as R, MEETING_BOARD as B } from '../..
 import type { PitchView } from '../../../shared/protocol/pitch';
 import { pitchImageUrl } from '../../../shared/protocol/pitch';
 import type { HQLead } from '../../../shared/protocol/hq';
-import { pitchSpend } from '../../../shared/pitch/flow';
+import { pitchSpend, costLabel } from '../../../shared/pitch/flow';
 import { Face } from '../cubbies/props';
 import type { Interactable } from '../../world/types';
 /** The approved glass cards and table costs, with a private board over the shared meeting board. */
@@ -69,10 +69,10 @@ export class PitchFlowWorld {
         }, undefined, () => {});
       }
     });
-    const asked = (p.costs ?? []).filter(c => c.status === 'asked');
-    const columns = asked.length > 4 ? 6 : 4, rows = Math.ceil(asked.length / columns), height = Math.min(.5, 1.3 / Math.max(1, rows));
-    asked.forEach((c, i) => {
-      this.card(`pitch-cost-${c.id}`, [c.tool, c.what.slice(0, 50), `$${c.estimate.toFixed(2)} · $${spend.remaining.toFixed(2)} left`, 'E · OK / Decline'],
+    const costs = (p.costs ?? []).filter(c => c.status === 'asked' || c.status === 'ok' && c.confirmation === 't3').slice(0, 24);
+    const columns = costs.length > 4 ? 6 : 4, rows = Math.ceil(costs.length / columns), height = Math.min(.5, 1.3 / Math.max(1, rows));
+    costs.forEach((c, i) => {
+      this.card(`pitch-cost-${c.id}`, [c.tool, c.what.slice(0, 50), `$${c.estimate.toFixed(2)} · $${spend.remaining.toFixed(2)} left`, c.status === 'asked' ? 'E · OK / Decline' : costLabel(c)],
         T.x - 1.65 + i % columns * (3.4 / columns), T.height + .06, T.z - .6 + Math.floor(i / columns) * height, 3.1 / columns, height * .9, 0, true);
     });
   }

@@ -1,7 +1,9 @@
 import type { HQProject, HQWorker } from '../../shared/protocol/hq.js';
 import type { LeadSource } from './leads.js';
+import type { MacAgent } from './wire.js';
 
 export const sameProject = (a: HQProject, b: HQProject) => a.repo && b.repo ? a.repo.toLowerCase() === b.repo.toLowerCase() : a.name === b.name;
+export const workerSeat = (project: HQProject, agent: MacAgent) => agent.departmentIndex ?? (agent.lead ? project.departmentLeads.findIndex(d => d.lead === agent.lead) : -1);
 /** Presence has already been scoped to exact Git worktree roots by the connector. */
 export function liveWorkers(source?: LeadSource) {
   if (source?.mac) return Date.now() - source.observedAt > 60_000 ? [] : source.agents.filter(a => a.id.startsWith('harness:') && (a.status === 'working' || a.status === 'idle'));
@@ -20,7 +22,7 @@ export function liveProjects(projects: HQProject[], sources: LeadSource[]): HQPr
       const matched = a.lead && result.find(p => (!source.mac || (own && sameProject(p, own))) && ( p.lead === a.lead || p.departmentLeads.some(d => d.lead === a.lead)));
       const project = matched || fallback;
       if (!project) continue;
-      const departmentIndex = a.lead ? project.departmentLeads.findIndex(d => d.lead === a.lead) : -1;
+      const departmentIndex = workerSeat(project, a);
       if (!source.mac && departmentIndex < 0 && !project.hasMainLead) continue;
       seen.add(a.id);
       project.workers.push({ ...(a.kind ? { kind: a.kind, status: a.status === 'idle' ? 'idle' : 'working', doing: a.lastTool ?? (a.status === 'idle' ? 'idle' : 'working') } : {}), id: a.id, title: a.task, provider: a.tool, role: a.harnessRole ?? a.role, branch: a.branch.replace(/^refs\/heads\//, ''),
