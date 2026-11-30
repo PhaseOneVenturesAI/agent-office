@@ -1,3 +1,4 @@
+import { floorTitle } from '../hq/floor-titles.js';
 import { hqFloorEmit } from '../hq/gong.js';
 import { canViewTerminal } from '../worker-ownership.js';
 import { existsSync } from 'node:fs';
@@ -22,6 +23,10 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
     for (const f of ctx.floors.values()) if (f.workers.get(workerId)) return f;
     return undefined;
   };
+  const floorLabel = (def: FloorDef) => {
+    const name = floorTitle(ctx, def);
+    return { name, ...(name !== def.name ? { storedName: def.name } : {}) };
+  };
   let badgeTimer: NodeJS.Timeout | undefined;
   const floorInfos = (c: Pick<Client, 'accountId'> = {}): FloorInfo[] => {
     if (!badgeTimer && ctx.drafts) {
@@ -31,8 +36,8 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
       badgeTimer?.unref();
     }
     return [
-      ...[...ctx.floors.values()].map((f) => ({ ...f.info(), ...ctx.hq?.info(f.id, c.accountId), ...(f.def.draft ? { draft: true as const } : {}), ...((ctx.drafts?.isNew(f.id) || ctx.hq?.studio?.isNew(f.id)) ? { isNew: true as const } : {}), ...(ctx.building.isLocal(f.id) ? { local: true } : {}) })),
-      ...ctx.building.pending().map((d) => ({ id: d.id, name: d.name, repo: d.repo, dir: d.dir, palette: d.palette, addedBy: d.addedBy, addedAt: d.addedAt, cloning: true, clone: ctx.building.cloneProgress(d.id), workers: 0, busy: 0, waiting: 0, people: 0, wing: 0 })),
+      ...[...ctx.floors.values()].map((f) => ({ ...f.info(), ...floorLabel(f.def), ...ctx.hq?.info(f.id, c.accountId), ...(f.def.draft ? { draft: true as const } : {}), ...((ctx.drafts?.isNew(f.id) || ctx.hq?.studio?.isNew(f.id)) ? { isNew: true as const } : {}), ...(ctx.building.isLocal(f.id) ? { local: true } : {}) })),
+      ...ctx.building.pending().map((d) => ({ id: d.id, ...floorLabel(d), repo: d.repo, dir: d.dir, palette: d.palette, addedBy: d.addedBy, addedAt: d.addedAt, cloning: true, clone: ctx.building.cloneProgress(d.id), workers: 0, busy: 0, waiting: 0, people: 0, wing: 0 })),
     ].filter(f => floorVisible(f.id, c));
   };
   // The elevator's counts change with every worker update; tell everyone at most a few times a second.
@@ -60,10 +65,10 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
    */
   const removeFloor = async (floor: Floor, who: string): Promise<string | undefined> => {
     try { await floor.shutdown(); }
-    catch (error) { return `Kept ${floor.def.name}: its workers did not stop (${String(error)})`; }
+    catch (error) { return `Kept ${floorTitle(ctx, floor.def)}: its workers did not stop (${String(error)})`; }
     const removed = ctx.building.remove(floor.id, who);
     if (typeof removed === 'string') return removed;
-    const name = floor.def.name;
+    const name = floorTitle(ctx, floor.def);
     // The list without it first, so nobody arrives somewhere (the lobby's panel) that still shows it.
     for (const c of ctx.clients.values()) {
       const list = floorInfos(c).filter(f => f.id !== floor.id);
@@ -74,7 +79,7 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
       if (c.peer.floor === floor.id || (!next && c.peer.floor === ROOF)) {
         if (next) ctx.goToFloor(c, next);
         else ctx.toLobby(c);
-        ctx.sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${next.def.name}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
+        ctx.sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${floorTitle(ctx, next.def)}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
       } else ctx.sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
     }
     ctx.floors.delete(floor.id);
@@ -185,7 +190,7 @@ export async function openFloors(ctx: Ctx, hookPort: number): Promise<FloorsOpen
     }
     if (!openFloor(r)) return;
     console.log(`  the ${r.name} floor's clone finished (${r.dir})`);
-    ctx.toastAll(`🛗 New floor: ${r.name}, added by ${r.addedBy}`);
+    ctx.toastAll(`🛗 New floor: ${floorTitle(ctx, r)}, added by ${r.addedBy}`);
   });
   // Workers still running from the last office are back at their desks before anyone walks in.
   await Promise.all([...floors.values()].map((f) => f.ready));

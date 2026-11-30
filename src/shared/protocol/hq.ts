@@ -18,12 +18,13 @@ export interface HQProject {
   workers?: HQWorker[];
   repo?: string;
   name: string;
+  title?: string;
   hasMainLead: boolean;
   departmentLeads: { department: string; title: string; lead?: string; leadStatus?: LeadStatus }[];
 }
 export interface HQView {
   mac?: { computerName: string; connected: boolean; lastSeen: number };
-  pitches?: (import('./pitch.js').PitchView & { project: string; projectIndex: number })[];
+  pitches?: (import('./pitch.js').PitchView & { project: string; projectTitle?: string; projectIndex: number })[];
   floorId: string;
   ownerName: string;
   ownerColor: OwnerColor;
@@ -44,6 +45,7 @@ export interface HQLead {
   needs?: HQNeeds;
   messages?: HQMessage[];
   messageBadge?: string;
+  projectTitle?: string;
   id: string; project: string; projectIndex: number; departmentIndex?: number;
   role: string; title: string; computer: string; where: LeadWhere;
   floorId?: string; cubby?: CubbyInfo; needsYou: boolean;
@@ -53,7 +55,7 @@ export interface HQLeadPresence { hqFloorId: string; lead: HQLead; departments?:
 export interface HQTalkLine { id: string; role: 'user' | 'assistant'; text: string; from?: string; at: number; state: import('./lead-talk.js').LeadState; path?: 'inbox' | 'headless' | 't3'; error?: string }
 export type HQTalkClientMsg = { t: 'hq.talk'; lead: string; text: string } | { t: 'hq.pass'; id: string } | { t: 'hq.leads.get' };
 export interface HQTalkView { ownerName: string; ownerColor: OwnerColor; mine: boolean; manager: boolean; leads: HQLead[] }
-export type HQServerMsg = { t: 'hq.leads'; view?: HQTalkView } | { t: 'hq'; view?: HQView } | { t: 'hq.gong'; project: string; pr: number };
+export type HQServerMsg = { t: 'hq.leads'; view?: HQTalkView } | { t: 'hq'; view?: HQView } | { t: 'hq.gong'; project: string; projectTitle?: string; pr: number };
 const label = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, n) : '';
 export function cleanProjects(raw: unknown): HQProject[] {
   if (!Array.isArray(raw)) return [];
@@ -62,10 +64,11 @@ export function cleanProjects(raw: unknown): HQProject[] {
     if (!p || typeof p !== 'object' || typeof p.hasMainLead !== 'boolean' || !Array.isArray(p.departmentLeads)) return [];
     const name = label(p.name, 60);
     if (!name) return [];
+    const title = label(p.title, 60);
     const repo = typeof p.repo === 'string' && /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(p.repo) ? p.repo : undefined;
     const own = p.own === true && !ownSeen;
     if (own) ownSeen = true;
-    return [{ ...(own ? { own: true as const } : {}), ...(repo ? { repo } : {}), name, ...(p.localState === 'draft' || p.localState === 'present' ? { localState: p.localState } : {}), ...(typeof p.requestStatus === 'string' ? { requestStatus: label(p.requestStatus, 120) } : {}), hasMainLead: p.hasMainLead, ...cleanLiveProject(p), departmentLeads: p.departmentLeads.slice(0, 8).flatMap((d: unknown) => {
+    return [{ ...(own ? { own: true as const } : {}), ...(repo ? { repo } : {}), name, ...(title && title !== name ? { title } : {}), ...(p.localState === 'draft' || p.localState === 'present' ? { localState: p.localState } : {}), ...(typeof p.requestStatus === 'string' ? { requestStatus: label(p.requestStatus, 120) } : {}), hasMainLead: p.hasMainLead, ...cleanLiveProject(p), departmentLeads: p.departmentLeads.slice(0, 8).flatMap((d: unknown) => {
       if (!d || typeof d !== 'object') return [];
       const r = d as Record<string, unknown>, department = label(r.department, 40), title = label(r.title, 60);
       return department && title ? [{ department, title, ...(cleanLeadStatus(r.leadStatus) ? { leadStatus: cleanLeadStatus(r.leadStatus) } : {}), ...(leadId(r.lead) ? { lead: leadId(r.lead) } : {}) }] : [];

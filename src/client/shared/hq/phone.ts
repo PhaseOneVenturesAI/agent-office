@@ -15,7 +15,7 @@ export function installLiteHQ() {
   button.addEventListener('click', () => {
     const body = h('div.body');
     const paint = () => {
-      body.replaceChildren(...(store.hq ? store.hq.projects.map(projectElement) : leads().map(l => h('section', {}, h('h3', {}, l.project), leadNeeds(l)))));
+      body.replaceChildren(...(store.hq ? store.hq.projects.map(projectElement) : leads().map(l => h('section', {}, h('h3', {}, l.projectTitle ?? l.project), leadNeeds(l)))));
     };
     const off = [store.on('hq', paint), store.on('cubbies', paint), store.on('floor', paint)]; paint();
     openModal(h('div.modal', { role: 'dialog', 'aria-label': 'HQ live' }, h('header', {}, h('h2', {}, 'HQ')), body), { onClose: () => off.forEach(f => f()) });

@@ -12,7 +12,7 @@ const { sendTalk } = await tsImport('../src/server/hq/talk-handlers.ts', import.
 const root = realpathSync(process.cwd()), out = `${root}/.paradev/shots-pitch-room`;
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(`${out}/fixture-`), office = activityOffice(data), errors = [], warnings = [], links = [], seen = new Set(), pages = new Map();
-const project = { name: 'Plimbo', repo: 'owner/plimbo', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead', lead: 'marketing', leadStatus: { status: 'idle', updatedAt: Date.now() } }] };
+const project = { name: 'Plimbo', title: 'Plimbo Studio', repo: 'owner/plimbo', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead', lead: 'marketing', leadStatus: { status: 'idle', updatedAt: Date.now() } }] };
 let pitch;
 const server = await createServer({ configFile: `${root}/vite.config.ts`, root: `${root}/src/client`, configLoader: 'runner', cacheDir: `${out}/vite`, logLevel: 'error', server: { host: '127.0.0.1', port: 0, fs: { allow: [root, realpathSync(`${root}/node_modules`)] } } });
 await server.listen();
@@ -76,7 +76,7 @@ async function openTable(page) {await stand(page,13.7,9.3,13.7,10.75,-.65);await
 const shot=async(page,name)=>{await page.waitForTimeout(300);await page.screenshot({path:`${out}/${name}.png`});};
 try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});await setup(page);await openTable(page);
-  await page.getByText('Ask Plimbo lead to add a Design lead',{exact:true}).waitFor();
+  await page.getByText('Ask Plimbo Studio lead to add a Design lead',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.pitch-departments button').allTextContents(),['Marketing','Design','Product','Growth/Sales','Support']);
   await page.getByRole('button',{name:'Marketing',exact:true}).click();
   await page.getByRole('dialog',{name:'Lead chat'}).waitFor();
@@ -94,6 +94,9 @@ try {
   assert.equal(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-flow-world').children.filter(o=>o.name.startsWith('pitch-direction-')).length),3);
   await stand(page,10.7,9,9.6,10.4,0);await shot(page,'02-glass-directions-desktop');
   await stand(page,10.7,10.45,9.5,10.45,.25);await page.keyboard.press('KeyE');await page.getByRole('dialog',{name:'Pitch room',exact:true}).waitFor();
+  const projectSelect = page.getByLabel('Pitch project');
+  assert.equal(await projectSelect.inputValue(), 'Plimbo');
+  assert.equal(await projectSelect.locator('option:checked').innerText(), 'Plimbo Studio');
   await page.locator('.pitch-direction').first().getByRole('button',{name:'Pick',exact:true}).click();
   await page.getByRole('button',{name:'Picked',exact:true}).waitFor();await page.waitForTimeout(200);
   assert.equal(links.at(-1).text,'Jonathan picked direction Gallery (a)');
@@ -123,7 +126,7 @@ try {
   // The live site plays on the wall in a sandboxed frame; served by a local route so no external site is called.
   await page.route('https://example.com/**',r=>r.fulfill({contentType:'text/html',body:'<h1>Live Plimbo</h1>'}));
   pitch.status='ready';pitch.pieces=[{id:'home',kind:'site',title:'Home page',url:'https://example.com/v1',images:[],notes:['Versioned site']},{id:'slides',kind:'slides',title:'Launch deck',images:[],notes:[]}];snapshot();pitchChanged(office.ctx);
-  await page.getByText('Pitch ready: Plimbo Marketing',{exact:false}).waitFor();await shot(page,'04-ready-alert-desktop');await page.getByRole('button',{name:'Go there',exact:true}).click();
+  await page.getByText('Pitch ready: Plimbo Studio Marketing',{exact:false}).waitFor();await shot(page,'04-ready-alert-desktop');await page.getByRole('button',{name:'Go there',exact:true}).click();
   await page.waitForTimeout(1600);assert.ok(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-room').userData.dim<.4));
   assert.ok(await page.evaluate(()=>window.__office.scene.getObjectByName('pitch-follow-spotlight').intensity>0));
   await stand(page,14.3,9.3,16.1,9.5,.08);

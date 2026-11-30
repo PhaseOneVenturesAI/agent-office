@@ -71,7 +71,7 @@ export class HQLeadWorld {
       const desk = deskSpot(lead), spot = bodySpot(lead);
       {
         const model = new PersonalPerson(lead.title, view.ownerColor, lead.cubby?.interior?.look ?? { skin: 0, hair: 0, style: 0 });
-        model.setUniform(view.ownerName, lead.project, personalRole({ department: lead.role }, lead.role === 'CEO'), view.ownerColor, lead.role);
+        model.setUniform(view.ownerName, lead.projectTitle ?? lead.project, personalRole({ department: lead.role }, lead.role === 'CEO'), view.ownerColor, lead.role);
         model.setDoing(statusText(lead)); model.root.position.set(spot.x, 0, spot.z); model.root.name = `hq-body-${lead.id}`;
         model.root.userData.leadId = lead.id;
         this.shade.set(model, !!lead.needs?.stale && lead.needsYou);

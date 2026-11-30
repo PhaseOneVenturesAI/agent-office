@@ -36,8 +36,10 @@ export interface ProjectInfo {
 export interface FloorInfo {
   hq?: { ownerName: string; mine: boolean };
   id: string;
-  /** The repository's name, or the folder's when it isn't on GitHub. */
+  /** The floor's display name. */
   name: string;
+  /** The saved floor name, when a linked title overrides it. */
+  storedName?: string;
   /** owner/name on GitHub. */
   repo?: string;
   /** Its checkout on the office's machine. */

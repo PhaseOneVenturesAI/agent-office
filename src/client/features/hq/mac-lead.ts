@@ -21,7 +21,7 @@ export function macLeadDetails(ctx: Ctx, lead: HQLead, current: () => HQLead | u
     }
     const pitch = store.hq?.pitches?.find(p => p.projectIndex === lead.projectIndex);
     if (pitch) {
-      el.append(h('p', {}, `${pitch.project} · ${pitch.pitch.status} pitch`));
+      el.append(h('p', {}, `${l?.projectTitle ?? lead.projectTitle ?? pitch.project} · ${pitch.pitch.status} pitch`));
       for (const p of pitch.pitch.pieces) el.append(h('button.btn', { onclick: () => { if (valid()) selectMacPitch(ctx, lead.projectIndex, p.id); } }, p.title));
     }
   };

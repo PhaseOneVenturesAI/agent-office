@@ -15,7 +15,7 @@ const pairingId = 'a'.repeat(48);
 let linkState = { pending: [{ id: pairingId, computerName: 'Mac mini', expiresAt: Date.now() + 600000 }], links: [] };
 const actions = [];
 const projects = [
-  { name: 'Plimbo', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead' }, { department: 'Design', title: 'Design lead' }] },
+  { name: 'Plimbo', title: 'Plimbo Studio', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead' }, { department: 'Design', title: 'Design lead' }] },
   { name: 'Agent Office', hasMainLead: true, departmentLeads: [] },
   { name: 'Garden', hasMainLead: true, departmentLeads: [] },
   { name: 'Skedaddle', hasMainLead: true, departmentLeads: [] },
@@ -183,7 +183,7 @@ try {
     (await import('/shared/hq/talk.ts')).openTalk(o.net, target.lead.id);
     return { lines: plate.userData.lines, target: !!body.userData.interact, hint };
   });
-  assert.ok(watched.lines.some(t => t.includes("Jonathan's · Plimbo")));
+  assert.ok(watched.lines.some(t => t.includes("Jonathan's · Plimbo Studio")));
   assert.ok(watched.lines.some(t => t.includes('working')));
   assert.equal(watched.target, false); assert.doesNotMatch(watched.hint, /Talk|Listen|Knock/);
   await stand(-5, 12, -5, 9, .02); await page.keyboard.press('e');
@@ -216,7 +216,7 @@ try {
   roleNow = 'manager';
   await page.evaluate(() => { window.__lite.store.me.account.name = 'Ivan'; window.__lite.store.emit('me'); });
   publish();
-  await page.getByRole('button', { name: 'Plimbo · Main lead · working', exact: true }).click();
+  await page.getByRole('button', { name: 'Plimbo Studio · Main lead · working', exact: true }).click();
   assert.equal(await page.locator('.talk-log .talk-line').count(), 0);
   const phoneBefore = linkFrames.length;
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Held from phone');

@@ -15,7 +15,8 @@ import { Cubbies } from '../src/server/cubbies/index.js';
 import { hqProjects, hqSources } from '../src/server/hq/sources.js';
 import { hqView, hqPitch, hqImage } from '../src/server/hq/views.js';
 import { hqHandlers } from '../src/server/hq/handlers.js';
-import { projectLeads } from '../src/server/hq/leads.js';
+import { floorTitle } from '../src/server/hq/floor-titles.js';
+import { projectLeads, leadIdentity } from '../src/server/hq/leads.js';
 import { liveProjects } from '../src/server/hq/live.js';
 import { socket, png, imageFrames } from './support/draft-board.js';
 import { cleanImage } from '../src/server/drafts/image-format.js';
@@ -38,11 +39,12 @@ const pitch = { department: 'Design', lead: 'Design lead', version: 'v1', status
 
 test('Mac registry projection touches only allowed fields; skips archived, remote-only, missing and accepts null ids', t => {
   const f = files(t), repo = path.join(f.home, 'repo'); mkdirSync(repo);
-  const entry: any = { path: repo, url: 'https://user:password@github.com/Owner/Repo.git?secret=1', leadSessionId: null, leadThreadId: null, leadAppSession: 'app-session', departmentLeads: [{ department: 'Design', title: 'Design lead', sessionId: null, appSession: null }] };
+  const entry: any = { path: repo, displayName: 'Allowed Project', url: 'https://user:password@github.com/Owner/Repo.git?secret=1', leadSessionId: null, leadThreadId: null, leadAppSession: 'app-session', departmentLeads: [{ department: 'Design', title: 'Design lead', sessionId: null, appSession: null }] };
   for (const k of ['name', 'lead', 'note', 'historicalLead', 'creativeLineage']) Object.defineProperty(entry, k, { get() { throw Error(`Forbidden read: ${k}`); } });
   Object.defineProperty(entry.departmentLeads[0], 'leadTitle', { get() { throw Error('Forbidden read'); } });
   const rows = macEntries({ projects: { Allowed: entry, Archived: { ...Object.fromEntries(Object.entries(entry)), localState: 'archived' }, Remote: { path: repo, localState: 'remote-only' }, Missing: { path: path.join(f.home, 'missing') } } });
   assert.equal(rows.length, 1); assert.equal(rows[0].project.name, 'Allowed'); assert.equal(rows[0].project.repo, 'Owner/Repo');
+  assert.equal(rows[0].project.title, 'Allowed Project'); assert.equal(rows[0].path, repo);
   assert.equal(rows[0].project.hasMainLead, true); assert.equal(rows[0].project.lead, undefined);
   assert.deepEqual(rows[0].project.departmentLeads, [{ department: 'Design', title: 'Design lead' }]);
 });
@@ -119,6 +121,32 @@ test('HQ invitations are owner-only, single pending, re-setup revokes, account/c
   const restarted = new HQMac(f.home, f.hq, f.nodes, () => {}); assert.equal(restarted.projects('alice'), undefined);
   assert.equal(statSync(path.join(f.home, 'hq-macs.json')).mode & 0o777, 0o600);
   assert.doesNotMatch(readFileSync(path.join(f.home, 'hq-macs.json'), 'utf8'), /token|secret-|Task|agents/);
+});
+
+test('fresh Mac display names are scoped to repository floors and keep lead identities', t => {
+  const f = server(t);
+  const ws = f.connect(f.mac.setup('alice', 'hq').token);
+  const named = { ...project('LetsBeKind'), title: "Let's Be Kind" };
+  const local = { ...project('LocalProject'), repo: undefined, title: 'Local Project' };
+  const snapshot = (observedAt = Date.now()) => ws.frame({ t: 'hq.snapshot', computerId: 'mac-one', observedAt,
+    projects: [named, local].map(project => ({ project, agents: [] })) });
+  const floor = { id: 'kind-floor', name: 'LetsBeKind', repo: 'Owner/letsbekind' };
+  assert.equal(floorTitle(f.ctx, floor), floor.name);
+  snapshot();
+  assert.equal(floorTitle(f.ctx, floor), named.title);
+  assert.equal(floorTitle(f.ctx, { ...floor, repo: undefined }), floor.name);
+  assert.equal(floorTitle(f.ctx, { ...floor, repo: 'owner/different' }), floor.name);
+  assert.equal(floorTitle(f.ctx, { ...floor, draft: true }), floor.name);
+  assert.equal(floorTitle(f.ctx, { ...floor, id: 'hq', name: 'HQ' }), 'HQ');
+  const projects = f.mac.projects('alice')!;
+  const leads = projectLeads(projects, [], [floor], true);
+  assert.deepEqual(projects.map(leadIdentity), ['owner/letsbekind', 'LocalProject']);
+  assert.deepEqual(leads.filter(l => l.role === 'CEO').map(l => [l.id, l.project, l.projectTitle, l.floorId]), [
+    ['project:owner/letsbekind:ceo', 'LetsBeKind', named.title, floor.id],
+    ['project:LocalProject:ceo', 'LocalProject', local.title, undefined],
+  ]);
+  snapshot(Date.now() - 61_000);
+  assert.equal(floorTitle(f.ctx, floor), floor.name);
 });
 
 test('fresh Mac wins, fallback cubbies survives, HQ privacy and all projects, helpers, floor links, pitch and manager notes', t => {

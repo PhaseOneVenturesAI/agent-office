@@ -16,6 +16,9 @@ declare module '../../world/types' {
   interface InteractKinds {
     hqboard: true;
   }
+  interface Interactable {
+    hqProject?: string;
+  }
 }
 /** An overlay with exact restoration, including the colliders of hidden desks. */
 export function installHQ(ctx: Ctx, deps: { idleAgents(): IdleAgent[] } & HQLeadDeps) {
@@ -26,7 +29,7 @@ export function installHQ(ctx: Ctx, deps: { idleAgents(): IdleAgent[] } & HQLead
   ctx.messages.on('hq.gong', msg => {
     if (store.hq?.floorId !== store.floor) return;
     ctx.world().gong?.strike(1); ctx.sound.gong('merged');
-    toast(`${msg.project}: PR #${msg.pr} merged`);
+    toast(`${msg.projectTitle ?? msg.project}: PR #${msg.pr} merged`);
   });
   const world = ctx.office.hq;
   let undo: (() => void)[] = [], content = '', shown = false;
@@ -34,8 +37,8 @@ export function installHQ(ctx: Ctx, deps: { idleAgents(): IdleAgent[] } & HQLead
   ctx.usables.add({ usable: () => shown ? world.interactables : [], pickable: () => world.group });
   ctx.interactions.define('hqboard', {
     reach: 5,
-    hint: it => ({ k: 'hq-board', parts: [hintTitle(it.label ?? 'Portfolio'), key('E', it.label === 'Link your Mac' ? 'Link your Mac' : 'Read board')] }),
-    use: onE(it => { if (shown && store.hq && it.label === 'Link your Mac') { connectMac(ctx); return; } if (shown && store.hq) openHQBoard(store.hq, it.label === 'Portfolio' ? undefined : it.label, (index, piece) => selectMacPitch(ctx, index, piece), id => openTalk(ctx.net, id), () => studioActions(ctx.net)); }),
+    hint: it => ({ k: `hq-board|${it.label}`, parts: [hintTitle(it.label ?? 'Portfolio'), key('E', it.hqProject === undefined && it.label === 'Link your Mac' ? 'Link your Mac' : 'Read board')] }),
+    use: onE(it => { if (shown && store.hq && it.hqProject === undefined && it.label === 'Link your Mac') { connectMac(ctx); return; } if (shown && store.hq) openHQBoard(store.hq, it.hqProject, (index, piece) => selectMacPitch(ctx, index, piece), id => openTalk(ctx.net, id), () => studioActions(ctx.net)); }),
   });
   const restore = () => { for (const fn of undo.reverse()) fn(); undo = []; quiet = []; shown = false; world.group.visible = false; };
   store.on('hq', () => { if (!store.hq || store.hq.floorId !== store.floor) { restore(); content = ''; } });

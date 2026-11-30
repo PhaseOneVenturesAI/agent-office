@@ -12,6 +12,11 @@ export function pitchProjects() {
   if (store.hq?.floorId === store.floor) return store.hq.projects.map(p => p.name);
   return [...new Set(store.leadTalk.leads.filter(l => l.floorId === store.floor).map(l => l.project))];
 }
+function projectTitle(name: string) {
+  return store.hq?.projects.find(p => p.name === name)?.title
+    ?? store.leadTalk?.leads.find(l => l.project === name)?.projectTitle
+    ?? name;
+}
 export function flowView(project: string): PitchView | undefined {
   return store.pitch?.project === project ? store.pitch : store.hq?.pitches?.find(v => v.project === project);
 }
@@ -25,7 +30,7 @@ export function pitchPanel(net: Net, initial?: string) {
     const select = h('select', { 'aria-label': 'Pitch project', onchange: () => {
       project = select.value; const p = store.hq?.pitches?.find(p => p.project === project);
       if (p) net.send({ t: 'hq.pitch', projectIndex: p.projectIndex }); paint();
-    } }, ...projects.map(p => h('option', { value: p }, p)));
+    } }, ...projects.map(p => h('option', { value: p }, projectTitle(p))));
     select.value = project;
     const v = flowView(project), p = v?.pitch;
     const act = (action: 'pick' | 'ok' | 'decline', id: string) => { if (mine && p && !v?.readOnly) net.send({ t: 'pitch.action', project, version: p.version, action, id }); };
@@ -34,7 +39,7 @@ export function pitchPanel(net: Net, initial?: string) {
       const lead = leads.find(l => sameDepartment(l.role, name));
       return h('div', {}, h('button.btn', { disabled: !mine || !lead, onclick: () => {
         if (mine && lead) net.send({ t: 'pitch.start', project, department: lead.departmentIndex! });
-      } }, name), !lead ? h('small', {}, `Ask ${project} lead to add a ${name} lead`) : null);
+      } }, name), !lead ? h('small', {}, `Ask ${projectTitle(project)} lead to add a ${name} lead`) : null);
     }));
     const lead = p && leads.find(l => sameDepartment(l.role, p.department));
     const spend = p && pitchSpend(p);

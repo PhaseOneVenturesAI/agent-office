@@ -42,7 +42,7 @@ export function projectLive(ctx: Ctx, deps: HQLeadDeps) {
         for (const d of info?.hqLead?.departments ?? []) {
           if (!info?.interior) continue;
           const model = new PersonalPerson(d.title, info.ownerColor ?? '#5b3cc4', info.interior.look);
-          model.setUniform(info.ownerName, d.project, personalRole({ department: d.role }), info.ownerColor ?? '#5b3cc4', d.role); model.setDoing(d.role);
+          model.setUniform(info.ownerName, d.projectTitle ?? d.project, personalRole({ department: d.role }), info.ownerColor ?? '#5b3cc4', d.role); model.setDoing(d.role);
           // Standing spaces between existing cubby furniture; never move or replace its helpers.
           const spots = [[-.65, -.9], [-1.7, 0], [-1.25, .85], [.9, 0], [1.75, .15], [.9, 1.15], [-.7, -1.6], [.1, -.9]];
           const [x, z] = spots[d.departmentIndex!];

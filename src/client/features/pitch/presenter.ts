@@ -28,7 +28,7 @@ export class PitchPresenter {
     this.clear(); this.id = lead.id; this.tour = 0; this.lastStop = -1;
     const view = store.leadTalk ?? store.hq!;
     this.model = new PersonalPerson(lead.title, view.ownerColor, { skin: 0, hair: 0, style: 0 });
-    this.model.setUniform(view.ownerName, lead.project, personalRole({ department: lead.role }), view.ownerColor, lead.role);
+    this.model.setUniform(view.ownerName, lead.projectTitle ?? lead.project, personalRole({ department: lead.role }), view.ownerColor, lead.role);
     this.model.root.name = 'pitch-presenter'; this.model.root.userData.leadId = lead.id;
     this.points = walk && !this.ctx.reduceMotion.matches ? route([ELEVATOR.x, ELEVATOR_FRONT + .5], [11.1, 10.5]).slice(1).map(([x,z]) => new THREE.Vector3(x,0,z)) : [];
     this.model.root.position.set(this.points.length ? ELEVATOR.x : 11.1, 0, this.points.length ? ELEVATOR_FRONT + .5 : 10.5);

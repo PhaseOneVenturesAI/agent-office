@@ -14,7 +14,7 @@ export function pitchChanged(ctx: Ctx) {
   for (const owner of owners) for (const view of ctx.hq.mac?.pitchViews(owner) ?? []) {
     if (!ctx.hq.mac!.decisions.ready(owner, view.project, view.pitch)) continue;
     for (const c of ctx.clients.values()) if (!c.out && c.accountId === owner) ctx.sendTo(c, {
-      t: 'pitch.ready', project: view.project, department: view.pitch.department, version: view.pitch.version,
+      t: 'pitch.ready', project: view.project, ...(view.projectTitle ? { projectTitle: view.projectTitle } : {}), department: view.pitch.department, version: view.pitch.version,
       projectIndex: view.projectIndex, floorId: ctx.hq.floorId!,
     });
   }

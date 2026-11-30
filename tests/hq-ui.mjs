@@ -11,7 +11,7 @@ await server.listen();
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 const errors = [], sockets = new Map(), sent = [];
 const projects = [
-  { name: 'Kindly', hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead' }, { department: 'Design', title: 'Design lead' }] },
+  { name: 'LetsBeKind', title: "Let's Be Kind", hasMainLead: true, departmentLeads: [{ department: 'Marketing', title: 'Marketing lead' }, { department: 'Design', title: 'Design lead' }] },
   { name: 'Agent Office', hasMainLead: true, departmentLeads: [] },
   { name: 'Garden', hasMainLead: false, departmentLeads: [] },
 ];
@@ -49,7 +49,7 @@ async function account(role) {
   await page.evaluate(role => {
     const s = window.__office.store;
     s.me = { admin: false, account: { id: role, name: role === 'owner' ? 'Jonathan' : role === 'manager' ? 'Ivan' : 'Outsider', role: 'member' } };
-    s.floors = [{ id: 'normal', name: 'Normal', dir: '/fixture', workers: 0, people: 0, busy: 0, waiting: 0, palette: 0 }];
+    s.floors = [{ id: 'normal', name: "Let's Be Kind", storedName: 'LetsBeKind', dir: '/fixture', workers: 0, people: 0, busy: 0, waiting: 0, palette: 0 }];
     if (role !== 'outsider') s.floors.push({ id: 'hq', name: 'HQ', dir: '/fixture/hq', workers: 0, people: 0, busy: 0, waiting: 0, palette: 1, hq: { ownerName: 'Jonathan', mine: role === 'owner' } });
     s.emit('floors');
   }, role);
@@ -146,7 +146,7 @@ const state = () => page.evaluate(() => {
 });
 try {
   await setup('owner'); const baseline = await state(); assert.equal(baseline.shown, false);
-  await elevator(); assert.match(await page.locator('.elevator').innerText(), /Private · Jonathan and allowed managers/); await shot('01-elevator-owner');
+  await elevator(); assert.match(await page.locator('.elevator').innerText(), /Private · Jonathan and allowed managers/); assert.match(await page.locator('.elevator').innerText(), /Let's Be Kind/); await shot('01-elevator-owner');
   await page.locator('button.floor-btn[title="Ride to HQ"]').click();
   assert.ok(sent.some(m => m.t === 'floor.go' && m.floor === 'hq'));
   await enter(); const on = await state();
@@ -154,10 +154,10 @@ try {
   assert.ok(on.openDesks.every(v => !v)); assert.ok(on.furniture.length >= 4); assert.ok(on.furniture.every(v => !v)); assert.equal(on.signs, false); assert.deepEqual(on.plants, baseline.plants);
   assert.ok(on.labels.length >= 11 && on.labels.every(l => l.mesh));
   assert.equal(on.boards.length, 3); assert.ok(on.boards.every(b => b.width === 1.9 && b.x > 3 && b.top < 2.2 && b.interact === 'hqboard'));
-  assert.ok(on.wallRuns.some(r => r.text === 'Kindly' && r.font === 'bold 72px sans-serif'));
+  assert.ok(on.wallRuns.some(r => r.text === "Let's Be Kind" && r.font === 'bold 72px sans-serif'));
   assert.ok(on.wallRuns.some(r => r.text === 'Marketing' && r.font === '40px sans-serif'));
   assert.ok(!on.wallText.includes('CEO · Main lead') && !on.wallText.includes('Marketing · Marketing lead'));
-  assert.ok(on.texts.includes('Kindly')); assert.ok(on.texts.includes('Marketing')); assert.ok(on.texts.includes('Design')); assert.ok(on.names.includes('hq-portfolio'));
+  assert.ok(on.texts.includes("Let's Be Kind")); assert.ok(on.texts.includes('Marketing')); assert.ok(on.texts.includes('Design')); assert.ok(on.names.includes('hq-portfolio'));
   await checkViews();
   await stand(9.8, -9, -4, -3, -.08); await shot('02-entrance');
   await stand(-11.5, 2.8, -11.5, -5, -.06); await shot('03-project-area', () => stand(-12.3, 7, -12.3, -5, .02));
@@ -178,8 +178,9 @@ try {
   assert.match(await page.locator('.hq-board').innerText(), /Marketing/);
   await page.locator('.hq-board button.close').click();
   await page.waitForFunction(() => window.__office.player.hasMouse);
-  await page.evaluate(() => { const a = window.__audit, it = a.ctx.office.hq.interactables.find(it => it.label === 'Kindly'); a.ctx.interactions.use(it, 'E'); });
-  await page.waitForSelector('.hq-board'); assert.match(await page.locator('.hq-board').innerText(), /Kindly tasks/);
+  await page.evaluate(() => { const a = window.__audit, it = a.ctx.office.hq.interactables.find(it => it.label === "Let's Be Kind"); a.ctx.interactions.use(it, 'E'); });
+  await page.waitForSelector('.hq-board'); assert.match(await page.locator('.hq-board').innerText(), /Let's Be Kind tasks/);
+  assert.doesNotMatch(await page.locator('.hq-board').innerText(), /LetsBeKind|Garden tasks/);
   await page.keyboard.press('Escape'); await page.waitForFunction(() => window.__office.player.hasMouse);
   await page.evaluate(() => { const a = window.__audit, it = a.ctx.office.hq.interactables.find(it => it.label === 'Portfolio'); a.ctx.interactions.use(it, 'E'); });
   await page.waitForSelector('.hq-board'); await page.keyboard.press('Escape');

@@ -40,7 +40,7 @@ export function macEntries(registry: unknown) {
       const clean = cleanProjects([{ name: 'local', hasMainLead: false, departmentLeads: [{ department: r.department ?? key, title: r.title, lead: transport === 't3' ? undefined : r.sessionId }] }])[0]?.departmentLeads[0];
       return clean ? [{ clean, ids: [r.sessionId, r.appSession], t3ThreadId: t3Id(r.t3ThreadId) }] : [];
     });
-    const project = cleanProjects([{ name, localState: p.localState, repo: githubRepo(p.url) ?? originRepo(p.path), lead,
+    const project = cleanProjects([{ name, title: p.displayName, localState: p.localState, repo: githubRepo(p.url) ?? originRepo(p.path), lead,
       hasMainLead: transport === 't3' ? !!t3ThreadId : !!(lead || p.leadAppSession), departmentLeads: cleanedDepartments.map(d => d.clean) }])[0];
     return project ? [{ transport, t3ThreadId, t3ProjectId, path: p.path as string, project, sessions: [p.leadSessionId ?? p.leadThreadId, p.leadAppSession],
       departments: cleanedDepartments }] : [];

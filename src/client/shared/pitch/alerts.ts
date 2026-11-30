@@ -10,7 +10,7 @@ export function pitchAlerts(net: Net, go?: (floor: string, projectIndex: number)
   return (m: PitchServerMsg) => {
     if (m.t !== 'pitch.ready') return;
     clear();
-    const card = h('div.modal.pitch-ready', { role: 'dialog', 'aria-label': 'Pitch ready' }, `Pitch ready: ${m.project} ${m.department}`,
+    const card = h('div.modal.pitch-ready', { role: 'dialog', 'aria-label': 'Pitch ready' }, `Pitch ready: ${m.projectTitle ?? m.project} ${m.department}`,
       h('button.btn', { onclick: () => {
         clear();
         if (go) go(m.floorId, m.projectIndex);
