@@ -64,6 +64,7 @@ test('old held cubby message resolves to the linked project; only owner passes; 
   const f = setup(t);
   writeFileSync(path.join(f.home, 'server/cubbies.json'), JSON.stringify([{ id: 'old-room', floorId: 'plimbo', owner: 'owner', ownerColor: '#1e40c8' }]));
   f.ctx.ownerAppearance = new OwnerAppearance(path.join(f.home, 'server'));
+  assert.equal(f.talkView().ownerColor, '#1e40c8');
   const held = messages(f.ctx).send('owner','manager','Ivan','cubby:old-room','Please check');
   for (const role of ['manager','coworker']) assert.throws(() => passTalk(f.ctx, f.client(role), held.id), /Only the owner/);
   const owner = f.client('owner');

@@ -62,4 +62,3 @@ test('draft files use the bounded no-follow reader; bad publications never forwa
   rmSync(file);
   assert.throws(() => localDesign(f.project));
 });
-

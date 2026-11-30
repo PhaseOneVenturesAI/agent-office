@@ -1,3 +1,4 @@
+import { pitchImageRoute } from '../src/server/http/routes/pitch-images.js';
 import { boundMacSnapshot } from '../src/server/hq/local/bounds.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -171,6 +172,12 @@ test('Mac projects, helpers, floor links, pitch and held notes retain HQ privacy
   for (const frame of imageFrames(image)) ws.frame({ ...frame, t: 'hq.image', projectIndex: 2, computerId: 'mac-one' });
   const third = f.mac.pitchViews('alice')[2]; assert.ok(third.pitch.pieces[0].image);
   assert.ok(hqImage(f.ctx, 'bob', third.publicationId, image.meta.hash)); assert.equal(hqImage(f.ctx, 'eve', third.publicationId, image.meta.hash), undefined);
+  const statuses: number[] = [];
+  const res = { writeHead(code: number) { statuses.push(code); }, end() {} };
+  for (const id of ['eve', 'bob']) pitchImageRoute.handle(f.ctx, {
+    res, path: `/api/pitch/${third.publicationId}/images/${image.meta.hash}`, session: { account: { id } },
+  } as any);
+  assert.deepEqual(statuses, [404, 200]);
   hqHandlers['hq.pitch'](f.ctx, b, { t: 'hq.pitch', projectIndex: 2 }); assert.equal(hqPitch(f.ctx, b)?.publicationId, third.publicationId);
   const held = sendManagerMessage(f.ctx, b, leads[0].id, 'Please review'); assert.equal(held.state, 'waiting');
   assert.equal(ws.sent.filter(m => m.t !== 'hq.ready').length, 0, 'no manager message is sent to the Mac');

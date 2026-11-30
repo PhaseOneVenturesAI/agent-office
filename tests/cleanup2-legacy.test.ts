@@ -26,3 +26,22 @@ test('old VPS folders (including damaged git data) are ignored without deletion,
     for (const name of ['AGENT_OFFICE_PROJECT_STARTERS','AGENT_OFFICE_KICKOFF_REMOTE','AGENT_OFFICE_KICKOFF_ORG']) assert.ok(logs.some(l => l.includes(name) && l.includes('ignored retired')));
   } finally { console.log = log; }
 });
+
+test('a public Design book and New badge survive with private legacy drafts disabled', t => {
+  const { home } = fixture(t), dir = path.join(home, 'server');
+  mkdirSync(dir);
+  const at = Date.now(), id = 'draft-opened';
+  writeFileSync(path.join(dir, 'drafts.json'), JSON.stringify([{
+    id, name: 'Opened', owner: 'owner', createdAt: at - 1000, kickedOffAt: at,
+    launched: { at, screens: ['Home'], brand: { name: 'Opened', colors: ['#1e40c8'] }, repo: 'owner/opened' },
+  }]));
+  const building = new Building(dir, dir);
+  building.addLocal({ id, name: 'Opened', dir, addedBy: 'owner', addedAt: at });
+  const drafts = new Drafts(dir, false, account => account, building, {});
+  assert.equal(drafts.owns(id, 'owner'), false);
+  const state = drafts.state(id, 'viewer');
+  assert.equal(state.enabled, true);
+  assert.deepEqual(state.launched?.screens, ['Home']);
+  assert.equal(drafts.isNew(id, at + 1000), true);
+  assert.equal(drafts.isNew(id, at + 4 * 24 * 60 * 60_000), false);
+});

@@ -22,6 +22,7 @@ export class Drafts {
     const state: DraftsState = { enabled: this.enabled, canStart: false, canKickoff: false };
     const saved = floorId && this.records.rows.get(floorId);
     if (saved && !this.building.list().find(d => d.id === floorId)?.draft && saved.launched) {
+      state.enabled = true;
       state.launched = saved.launched;
       return state;
     }
