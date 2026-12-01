@@ -48,8 +48,14 @@ const setting = (title: string, scope: Scope | null, ...body: Node[]) =>
 /** Where ⚙️ Settings was last, so it opens there again. */
 let lastPane: SettingsPane = 'you';
 
+/** Your camera, for the row by voice chat's: whether it's on, and turning it on or off (see features/camera). */
+export interface CameraControl {
+  on(): boolean;
+  toggle(): void;
+}
+
 /** `outside` describes the sky over the office (see describeSky), once the server has said. `first` opens on that category instead of the last one. */
-export function openSettings(net: Net, settings: Settings, onChange: (s: Settings) => void, onCharacter: () => void, sound: Pick<OfficeSound, 'ding' | 'needsYou'>, notifier: DesktopNotifier, onSignOut: () => void, outside?: { now: string; live: boolean }, first?: SettingsPane) {
+export function openSettings(net: Net, settings: Settings, onChange: (s: Settings) => void, onCharacter: () => void, sound: Pick<OfficeSound, 'ding' | 'needsYou'>, notifier: DesktopNotifier, onSignOut: () => void, camera?: CameraControl, outside?: { now: string; live: boolean }, first?: SettingsPane) {
   const seg = h('div.seg', { role: 'radiogroup', 'aria-label': 'Camera view' });
   const note = h('p.setting-note');
   const paint = () => {
@@ -117,6 +123,8 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
   };
   // Voice chat: an open mic, or muted until you hold V.
   const talkRow = choiceRow('Voice chat', [[false, '🎙️ Open mic'], [true, '✋ Push to talk']], () => settings.pushToTalk, (pushToTalk) => change({ pushToTalk }));
+  // Your camera: on, everyone near you sees your live video on a card by your character.
+  const cameraRow = camera ? choiceRow('Camera', [[false, '📷 Off'], [true, '📹 On']], () => camera.on(), (on) => (on === camera.on() ? undefined : camera.toggle())) : null;
   const musicRow = volumeRow('Jukebox volume', 'music', 'musicMuted');
 
   // The swish of the book's pages at the bookshelf, on or off.
@@ -454,6 +462,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
       setting('Page turns at the bookshelf', 'you', pagesRow, h('p.setting-note', {}, 'A soft swish each time the book in your hands turns a page, as you open a doc or scroll through one. The 🔈 at the top of the bookshelf turns it off too.')),
       setting('Jukebox', 'you', musicRow, h('p.setting-note', {}, 'The jukebox in the lounge. Everyone on the floor hears the same song, louder the closer they are to it; this is how loud it is for you alone.')),
       setting('Voice chat', 'you', talkRow, h('p.setting-note', {}, 'Either way, V joins voice, holding V talks and you’re muted once you let go, and M mutes or unmutes. With push to talk you join muted. Leave voice from the ☰ menu.')),
+      ...(cameraRow ? [setting('Camera', 'you', cameraRow, h('p.setting-note', {}, 'Y turns your webcam on and off. On, everyone on your floor sees your live video on a card beside your character as they come close, and a preview in the corner shows you what you’re sending. It rides the voice connection, so like voice it needs HTTPS (or localhost).'))] : []),
     ],
     notify: [
       setting('Desktop notifications', 'you', notifyRow, notifyNote),

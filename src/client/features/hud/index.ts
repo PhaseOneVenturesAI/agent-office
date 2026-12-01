@@ -31,7 +31,7 @@ import { openUpgrade } from '../../ui/upgrade';
 import { openWhiteboard } from '../whiteboard/ui';
 import { describeSky } from '../../world/sky';
 
-export type HudParts = Pick<Parts, 'worlds' | 'place' | 'travel' | 'you' | 'actions' | 'waiting' | 'meeting' | 'bookshelf' | 'hanging' | 'talk' | 'notifier' | 'status'>;
+export type HudParts = Pick<Parts, 'worlds' | 'place' | 'travel' | 'you' | 'actions' | 'waiting' | 'meeting' | 'bookshelf' | 'hanging' | 'talk' | 'camera' | 'notifier' | 'status'>;
 
 /** Listens for clicks on the HUD and the project, registers what the HUD follows (see mountHud), and binds Tab, H and F. */
 export function installHud(ctx: Ctx, core: CoreState, parts: HudParts) {
@@ -212,6 +212,7 @@ export function installHud(ctx: Ctx, core: CoreState, parts: HudParts) {
       sound,
       parts.notifier,
       signOut,
+      parts.camera && { on: parts.camera.on, toggle: () => void parts.camera.toggleCamera() },
       store.sky ? { now: describeSky(store.sky, store.officeNow()), live: !!store.sky.city } : undefined,
       pane,
     );

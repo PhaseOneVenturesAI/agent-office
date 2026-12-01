@@ -1,4 +1,5 @@
 import type { Net } from './net';
+import type { PeerInfo } from '../shared/protocol';
 import { store } from './state';
 
 interface Conn {
@@ -10,8 +11,10 @@ interface Conn {
   audio: HTMLAudioElement;
   audioStream?: MediaStream;
   screen?: MediaStream;
+  camera?: MediaStream;
   micSender?: RTCRtpSender;
   screenSender?: RTCRtpSender;
+  cameraSender?: RTCRtpSender;
   level: number;
   analyser?: AnalyserNode;
 }
@@ -19,13 +22,35 @@ interface Conn {
 type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit | null };
 
 /**
- * Mesh WebRTC for voice + screen share. Signaling rides the office WebSocket.
+ * Whether a video stream from a peer is their camera or their shared screen. A stream already filed
+ * stays what it was; a new one is what their announced state (peer.video / peer.sharing) says, or the
+ * other one when one's already filed. Both on and neither seen yet (you just connected to them), the
+ * frame rate tells them apart: a shared screen is capped at 15 (see startShare).
+ */
+export function videoKind(
+  conn: { camera?: MediaStream; screen?: MediaStream },
+  peer: Pick<PeerInfo, 'sharing' | 'video'> | undefined,
+  stream: MediaStream,
+  frameRate?: number,
+): 'camera' | 'screen' {
+  if (conn.camera === stream) return 'camera';
+  if (conn.screen === stream) return 'screen';
+  if (peer?.video && !peer.sharing) return 'camera';
+  if (peer?.sharing && !peer.video) return 'screen';
+  if (conn.screen && !conn.camera) return 'camera';
+  if (conn.camera && !conn.screen) return 'screen';
+  return (frameRate ?? 30) <= 20 ? 'screen' : 'camera';
+}
+
+/**
+ * Mesh WebRTC for voice, screen share and camera video. Signaling rides the office WebSocket.
  * Uses the "perfect negotiation" pattern so either side can add tracks at any time.
  */
 export class Voice {
   readonly conns = new Map<string, Conn>();
   private mic: MediaStream | null = null;
   private screen: MediaStream | null = null;
+  private camera: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
   private localAnalyser: AnalyserNode | null = null;
   private listeners = new Set<() => void>();
@@ -50,8 +75,16 @@ export class Voice {
     return !!this.screen;
   }
 
+  get cameraOn() {
+    return !!this.camera;
+  }
+
   get localScreen() {
     return this.screen;
+  }
+
+  get localCamera() {
+    return this.camera;
   }
 
   onChange(fn: () => void) {
@@ -65,7 +98,7 @@ export class Voice {
 
   private changed() {
     this.listeners.forEach((fn) => fn());
-    this.net.send({ t: 'voice', voice: this.inVoice, muted: this.muted, sharing: this.sharing });
+    this.net.send({ t: 'voice', voice: this.inVoice, muted: this.muted, sharing: this.sharing, video: this.cameraOn });
   }
 
   /** Remote screen shares currently being received, keyed by peer id. */
@@ -74,6 +107,16 @@ export class Voice {
     for (const [id, c] of this.conns) {
       const peer = store.peers.get(id);
       if (c.screen && peer?.sharing && c.screen.getVideoTracks().some((t) => t.readyState === 'live')) out.set(id, c.screen);
+    }
+    return out;
+  }
+
+  /** Remote cameras currently being received, keyed by peer id. */
+  remoteCameras(): Map<string, MediaStream> {
+    const out = new Map<string, MediaStream>();
+    for (const [id, c] of this.conns) {
+      const peer = store.peers.get(id);
+      if (c.camera && peer?.video && c.camera.getVideoTracks().some((t) => t.readyState === 'live')) out.set(id, c.camera);
     }
     return out;
   }
@@ -114,6 +157,7 @@ export class Voice {
 
   leaveVoice() {
     if (!this.mic) return;
+    this.stopCamera();
     for (const c of this.conns.values()) {
       if (c.micSender) {
         try {
@@ -186,6 +230,40 @@ export class Voice {
     }
     this.screen.getTracks().forEach((t) => t.stop());
     this.screen = null;
+    this.changed();
+  }
+
+  /** Your webcam, sent to everyone on your floor over the voice connections (they see it on a card by your character). */
+  async startCamera(): Promise<string | null> {
+    if (this.camera) return null;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return 'Camera video needs HTTPS (or localhost). Ask whoever runs the office to enable TLS.';
+    try {
+      this.camera = await navigator.mediaDevices.getUserMedia({ video: true });
+    } catch (err) {
+      return (err as Error).name === 'NotAllowedError' ? null : `Camera unavailable: ${(err as Error).message}`;
+    }
+    const track = this.camera.getVideoTracks()[0];
+    track.contentHint = 'motion';
+    track.addEventListener('ended', () => this.stopCamera());
+    for (const c of this.conns.values()) c.cameraSender = c.pc.addTrack(track, this.camera);
+    this.changed();
+    return null;
+  }
+
+  stopCamera() {
+    if (!this.camera) return;
+    for (const c of this.conns.values()) {
+      if (c.cameraSender) {
+        try {
+          c.pc.removeTrack(c.cameraSender);
+        } catch {
+          // closed
+        }
+        c.cameraSender = undefined;
+      }
+    }
+    this.camera.getTracks().forEach((t) => t.stop());
+    this.camera = null;
     this.changed();
   }
 
@@ -303,7 +381,9 @@ export class Voice {
           }
         }
       } else {
-        c.screen = stream;
+        // A video track is their screen or their camera (see videoKind); only a screen goes on the TV.
+        if (videoKind(c, store.peers.get(id), stream, track.getSettings().frameRate) === 'camera') c.camera = stream;
+        else c.screen = stream;
         track.addEventListener('unmute', () => this.listeners.forEach((fn) => fn()));
         track.addEventListener('ended', () => this.listeners.forEach((fn) => fn()));
       }
@@ -313,6 +393,7 @@ export class Voice {
     // Share whatever we're already sending.
     if (this.mic) c.micSender = pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
     if (this.screen) c.screenSender = pc.addTrack(this.screen.getVideoTracks()[0], this.screen);
+    if (this.camera) c.cameraSender = pc.addTrack(this.camera.getVideoTracks()[0], this.camera);
     return c;
   }
 

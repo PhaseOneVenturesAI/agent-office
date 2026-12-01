@@ -105,6 +105,7 @@ export const presenceHandlers = {
     c.peer.voice = !!msg.voice;
     c.peer.muted = !!msg.muted;
     c.peer.sharing = !!msg.sharing;
+    c.peer.video = !!msg.video;
     ctx.broadcast({ t: 'peer.update', peer: c.peer });
   },
   rtc(ctx, c, msg) {

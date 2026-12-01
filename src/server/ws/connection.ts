@@ -52,6 +52,7 @@ export function onConnection(ctx: Ctx, ws: WebSocket, url: URL, session: Session
     voice: false,
     muted: true,
     sharing: false,
+    video: false,
     ...(account ? { account: true } : {}),
     ...(url.searchParams.get('lite') === '1' ? { lite: true } : {}),
     ...(onRoof ? { floor: ROOF } : floor ? { floor: floor.id } : {}),
