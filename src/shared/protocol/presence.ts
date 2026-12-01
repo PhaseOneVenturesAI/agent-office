@@ -30,6 +30,8 @@ export interface PeerInfo {
   voice: boolean;
   muted: boolean;
   sharing: boolean;
+  /** Their camera is on: their live video rides the voice connection, and shows on a card by their character. */
+  video: boolean;
   /** On a smoke break, cigarette in hand. */
   smoking?: boolean;
   /** At the golf tee on the balcony, club in hand. */
@@ -105,7 +107,7 @@ export type PresenceClientMsg =
   | { t: 'profile'; name: string; color: string; look: Look }
   /** What you have open now (see PeerInfo.doing and PeerInfo.reading); none when you're back in the office. */
   | { t: 'doing'; what?: string; reading?: boolean }
-  | { t: 'voice'; voice: boolean; muted: boolean; sharing: boolean }
+  | { t: 'voice'; voice: boolean; muted: boolean; sharing: boolean; video: boolean }
   | { t: 'rtc'; to: string; data: unknown }
   | { t: 'chat'; text: string }
   | { t: 'ping'; at: number };

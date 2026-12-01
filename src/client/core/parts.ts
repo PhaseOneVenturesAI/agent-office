@@ -22,6 +22,7 @@ import type { installBasketball } from '../features/basketball';
 import type { installBoards } from '../features/boards';
 import type { installBookshelf } from '../features/bookshelf';
 import type { installCabinet } from '../features/cabinet';
+import type { installCamera } from '../features/camera';
 import type { installCarrying } from '../features/carrying';
 import type { installCars } from '../features/cars';
 import type { installClimbing } from '../features/climbing';
@@ -125,5 +126,6 @@ export interface Parts {
   emotes: Made<typeof installEmotes>;
   status: Made<typeof installStatus>;
   talk: Made<typeof installVoice>;
+  camera: Made<typeof installCamera>;
   hud: Made<typeof installHud>;
 }
