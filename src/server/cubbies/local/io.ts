@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { constants, openSync, closeSync, fstatSync, readSync, realpathSync } from 'node:fs';
+import { constants, openSync, closeSync, fstatSync, readSync, realpathSync, type Stats } from 'node:fs';
 
 export type Run = (bin: string, args: string[], cwd?: string) => Promise<string>;
 /** Fixed executables/argv only. Never expose stderr (which may contain credentials). */
@@ -17,12 +17,13 @@ export function nativeEnv(env = process.env): NodeJS.ProcessEnv {
     !/^(ANTHROPIC_|OPENAI_|AZURE_OPENAI_|CLAUDE_CODE_|AGENT_OFFICE_NODE_TOKEN$|CLAUDECODE$|CLAUDE_API_KEY$)/.test(key)));
 }
 
-export function jsonFile(file: string, limit = 64 * 1024): any {
+export function jsonFile(file: string, limit = 64 * 1024, validate?: (stat: Stats) => void): any {
   let fd: number | undefined;
   try {
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > limit) throw new Error('Invalid local record');
+    validate?.(stat);
     const buffer = Buffer.alloc(limit + 1);
     const count = readSync(fd, buffer, 0, limit + 1, 0);
     if (count > limit) throw new Error('Local record exceeds its size limit');

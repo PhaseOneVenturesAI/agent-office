@@ -1,11 +1,12 @@
 import type { Ctx } from '../../core/context';
 import { store } from '../../state';
 import { h, openModal, toast, type Modal } from '../../ui/dom';
+import { registryStatusText, type RegistryStatus } from '../../../shared/protocol/registry-status';
 import './connection.css';
 interface LinkState {
   projects?: { name: string; title?: string; status?: string }[];
   pending: { id: string; computerName: string; expiresAt: number }[];
-  links: { id: string; computerName: string; connected: boolean; lastSeen: number }[];
+  links: { id: string; computerName: string; connected: boolean; lastSeen: number; registryStatus?: RegistryStatus }[];
 }
 // Capture before the app shell consumes its navigation query.
 let incomingApproval = new URL(location.href).searchParams.get('link');
@@ -42,6 +43,7 @@ function openLinks(initial: LinkState, approval?: string) {
     for (const project of data.projects ?? []) if (project.status) body.append(h('p', {}, `${project.title ?? project.name} · ${project.status}`));
     for (const link of data.links) body.append(h('section.hq-link-record', {}, h('h3', {}, link.computerName),
       h('p', {}, link.connected ? 'Connected' : `Offline since ${new Date(link.lastSeen).toLocaleString()}`),
+      ...(link.registryStatus ? [h('p.note', {}, registryStatusText[link.registryStatus])] : []),
       // The office can't see why a Mac is away; an expired Cloudflare sign-in is the usual reason, and the Mac can't report it past Access.
       ...(link.connected ? [] : [h('p.note', {}, 'Mac link needs sign-in? If it stays offline, run ', h('code', {}, `cloudflared access login ${location.origin}`), ' on that Mac.')]),
       h('button.btn', { onclick: () => void act(link.id, 'revoke') }, 'Revoke')));

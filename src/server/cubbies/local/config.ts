@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { canonical, run, type Run } from './io.js';
 
 export interface LocalConfig {
@@ -22,11 +19,4 @@ export async function projectScope(project: string, execute: Run = run) {
   }
   if (!branches.has(resolved) || branches.size > 512) throw new Error('Cannot verify project worktrees');
   return { project: resolved, roots: [...branches.keys()], branches };
-}
-
-/** The AgentHarness project registry: ~/Documents/GitHub/AgentHarness since 2026-11-27, with the old ~/Documents/AgentHarness as a fallback. */
-export function registryFile(home = os.homedir()): string {
-  const current = path.join(home, 'Documents/GitHub/AgentHarness/projects.json');
-  const old = path.join(home, 'Documents/AgentHarness/projects.json');
-  return existsSync(current) || !existsSync(old) ? current : old;
 }

@@ -1,12 +1,12 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { jsonFile } from '../cubbies/local/io.js';
-import { requestsDir } from './project-registry.js';
+import { requestsDir, type RegistrySource } from './registry-source.js';
 /** The harness moves each request, unchanged, into `done/` or `rejected/` once it has handled it. */
 const FOLDERS = [['', 'Waiting for harness registration'], ['done', 'Registered on this Mac'], ['rejected', 'The harness refused to register it']] as const;
 /** Only request identity and bounded status leave the Mac, never harness paths or prose. */
-export function requestStatuses(home: string): { project: string; status: string }[] {
-  const root = requestsDir(home); if (!existsSync(root)) return [];
+export function requestStatuses(home: string, source?: RegistrySource): { project: string; status: string }[] {
+  const root = requestsDir(home, source); if (!existsSync(root)) return [];
   const latest = new Map<string, { at: string; status: string }>();
   for (const [folder, status] of FOLDERS) {
     const dir = path.join(root, folder);

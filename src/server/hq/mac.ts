@@ -4,6 +4,7 @@ import type { HQLead } from '../../shared/protocol/hq.js';
 import { MacLimits, type MacLimitsViewers } from '../limits/mac.js';
 import { HQTalk } from './talk.js';
 import { cleanLeadStatus, cleanNeeds, type HQNeeds, type LeadStatus } from '../../shared/protocol/hq.js';
+import { cleanRegistryStatus, type RegistryStatus } from '../../shared/protocol/registry-status.js';
 import { Pairings } from '../link/pairings.js';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { macSignature, type MacProject, MAC_BYTES } from './wire.js';
 import type { LeadSource } from './leads.js';
 import { PitchStore } from '../pitch/store.js';
 interface Record { owner: string; floor: string; nodeId: string; computerId?: string; computerName?: string; lastSeen?: number }
-interface Observation { nodeId: string; computerName: string; observedAt: number; projects: MacProject[]; cofounder?: LeadStatus; cofounderNeeds?: HQNeeds }
+interface Observation { nodeId: string; computerName: string; observedAt: number; projects: MacProject[]; cofounder?: LeadStatus; cofounderNeeds?: HQNeeds; registryStatus?: RegistryStatus }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,128}$/.test(v);
 /** Invitations persist; observations, workers and session identities never do. */
 export class HQMac {
@@ -62,7 +63,8 @@ export class HQMac {
     if (!this.hq.owns(owner)) throw Error('Owner only');
     return [...this.records.values()].filter(r => r.owner === owner && r.computerId).map(r => ({ id: r.nodeId,
       computerName: r.computerName || 'Mac', connected: this.nodes.isOnline(r.nodeId) && this.admitted.has(r.nodeId),
-      lastSeen: this.nodes.state({ id: owner }).nodes.find(n => n.id === r.nodeId)?.lastSeen || r.lastSeen || 0 }));
+      lastSeen: this.nodes.state({ id: owner }).nodes.find(n => n.id === r.nodeId)?.lastSeen || r.lastSeen || 0,
+      registryStatus: this.live.get(this.key(owner, r.computerId!))?.registryStatus }));
   }
   revoke(owner: string, id: string) {
     if (!this.hq.owns(owner) || this.records.get(id)?.owner !== owner) throw Error('Owner only');
@@ -208,6 +210,8 @@ export class HQMac {
     }
     if (!this.admitted.has(nodeId) || f.computerId !== r.computerId || f.t !== 'hq.snapshot' || !Array.isArray(f.projects) || f.projects.length > 12 || Buffer.byteLength(JSON.stringify(f)) > MAC_BYTES ||
       !Number.isFinite(f.observedAt) || Math.abs(this.now() - f.observedAt) > 120_000) return true;
+    const registryStatus = cleanRegistryStatus(f.registryStatus);
+    if (registryStatus && registryStatus !== 'registry-copy' && f.projects.length) return true;
     let workers = 0;
     const projects: MacProject[] = [], seen = new Set<string>();
     for (const row of f.projects) {
@@ -225,7 +229,7 @@ export class HQMac {
       agents.forEach(a => seen.add(a.id));
       projects.push({ project, agents, ...(clean.pitch ? { pitch: clean.pitch } : {}), ...(clean.draft ? { draft: clean.draft } : {}) });
     }
-    this.live.set(this.key(owner, r.computerId!), { nodeId, computerName: this.admitted.get(nodeId)!, observedAt: Math.min(this.now(), f.observedAt), projects,
+    this.live.set(this.key(owner, r.computerId!), { nodeId, computerName: this.admitted.get(nodeId)!, observedAt: Math.min(this.now(), f.observedAt), projects, registryStatus,
       cofounder: cleanLeadStatus(f.cofounder), cofounderNeeds: cleanNeeds(f.cofounderNeeds) });
     this.hq.studio?.sync(owner, projects);
     projects.forEach((p, i) => this.pitches.publish(`hq-mac-${nodeId}-${i}`, owner, p.pitch));

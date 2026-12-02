@@ -153,6 +153,22 @@ test('fresh Mac display names are scoped to repository floors and keep lead iden
   assert.equal(floorTitle(f.ctx, floor), floor.name);
 });
 
+test('an admitted Mac with a blocked registry replaces its old listing and exposes the reason only to the owner', t => {
+  const f = server(t), ws = f.connect(f.mac.setup('alice', 'hq').token);
+  const base = { t: 'hq.snapshot', computerId: 'mac-one', observedAt: Date.now() };
+  const projects = [{ project: project(), agents: [] }];
+  ws.frame({ ...base, projects });
+  assert.equal(f.mac.projects('alice')?.[0].name, 'One');
+  ws.frame({ ...base, projects: [], registryStatus: 'registry-conflict' });
+  assert.deepEqual(f.mac.projects('alice'), []);
+  assert.deepEqual(f.mac.rememberedSources('alice'), []);
+  assert.equal(f.mac.links('alice')[0].registryStatus, 'registry-conflict');
+  assert.throws(() => f.mac.links('bob'), /Owner only/);
+  ws.frame({ ...base, projects });
+  assert.equal(f.mac.links('alice')[0].registryStatus, undefined);
+  assert.equal(f.mac.projects('alice')?.[0].name, 'One');
+});
+
 test('Mac projects, helpers, floor links, pitch and held notes retain HQ privacy', t => {
   const f = server(t), a = f.client('alice'), b = f.client('bob'), e = f.client('eve');
   const invite = f.mac.setup('alice', 'hq'), ws = f.connect(invite.token);
