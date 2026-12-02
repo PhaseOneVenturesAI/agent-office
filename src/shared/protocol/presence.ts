@@ -60,6 +60,12 @@ export interface PeerInfo {
   status?: PeerStatus;
 }
 
+/** How close (meters) someone must be for a punch (a boop) to land. The server allows twice this, as positions on the wire lag a step behind. */
+export const PUNCH_REACH = 1.5;
+/** A couple of boops in a row are fine; after that, one every this many milliseconds. */
+export const PUNCH_BURST = 2;
+export const PUNCH_EVERY = 1500;
+
 export interface ChatLine {
   from: string;
   name: string;
@@ -104,6 +110,8 @@ export type PresenceClientMsg =
   | { t: 'carry'; issue?: number; title?: string }
   /** An emote (hold G for the wheel, or its number): everyone else on your floor sees your character do it. Rate limited, see EmoteBucket. */
   | { t: 'emote'; emote: EmoteId }
+  /** A boop (J): a lighthearted punch at the peer you're facing within PUNCH_REACH. Their client plays the stagger; everyone on the floor sees both. Rate limited, see EmoteBucket. */
+  | { t: 'punch'; to: string }
   | { t: 'profile'; name: string; color: string; look: Look }
   /** What you have open now (see PeerInfo.doing and PeerInfo.reading); none when you're back in the office. */
   | { t: 'doing'; what?: string; reading?: boolean }
@@ -150,6 +158,8 @@ export type PresenceServerMsg =
   | { t: 'peer.act'; id: string; smoke?: boolean; golf?: boolean; drink?: DrinkId | null; throwing?: BarGame | null }
   /** `at` is when it started (the office's clock): the same value the peer state carries, so a later peer.update doesn't replay it. */
   | { t: 'peer.emote'; id: string; emote: EmoteId; at: number }
+  /** `from` threw a boop at `to`, who staggers (their own client adds the shake and the knockback). Not kept: a punch is over in a moment, so whoever arrives later sees nothing. */
+  | { t: 'peer.punch'; from: string; to: string }
   | { t: 'rtc'; from: string; data: unknown }
   | ({ t: 'chat' } & ChatLine)
   | { t: 'toast'; text: string; level: 'info' | 'warn' | 'error' }

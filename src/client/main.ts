@@ -58,6 +58,7 @@ import { installMeeting } from './features/meeting';
 import { installNeedsYou } from './features/needsyou';
 import { installPalette } from './features/palette';
 import { installPeers } from './features/peers';
+import { installPunch } from './features/punch';
 import { installRooftop } from './features/rooftop';
 import { installSeating } from './features/seating';
 import { installSmoke } from './features/smoke';
@@ -188,6 +189,8 @@ parts.status = installStatus(ctx, parts);
 installKeyboard(ctx, parts);
 parts.focus = installFocus(ctx, core, parts);
 parts.pointer = installPointer(ctx, core, parts);
+// After the pointer, so its aim tick (the boop hint) runs once the pointer's had the hint bar.
+installPunch(ctx, { personOf, target: () => parts.pointer.target() });
 installChat(ctx);
 parts.talk = installVoice(ctx, { tv: parts.tv });
 parts.camera = installCamera(ctx, { remotes: parts.peers.remotes });

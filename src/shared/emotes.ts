@@ -42,19 +42,22 @@ export const EMOTE_BURST = 3;
 export const EMOTE_EVERY = 2000;
 
 /**
- * The emote rate limit: a bucket of EMOTE_BURST, refilled one every `every` ms. The page checks
- * before it plays one, and the server again (a little more leniently, as messages can bunch up
- * on the way) before everyone else sees it.
+ * The emote rate limit: a bucket of `burst` (EMOTE_BURST unless said otherwise), refilled one every
+ * `every` ms. The page checks before it plays one, and the server again (a little more leniently, as
+ * messages can bunch up on the way) before everyone else sees it. The punch (see protocol/presence)
+ * keeps its own, with its own burst and refill.
  */
 export class EmoteBucket {
-  private tokens = EMOTE_BURST;
+  private tokens: number;
   private at = 0;
 
-  constructor(private every = EMOTE_EVERY) {}
+  constructor(private every = EMOTE_EVERY, private burst = EMOTE_BURST) {
+    this.tokens = burst;
+  }
 
   /** Uses one up if there's one left at `now` (ms); false means too soon. */
   take(now: number): boolean {
-    this.tokens = Math.min(EMOTE_BURST, this.tokens + (now - this.at) / this.every);
+    this.tokens = Math.min(this.burst, this.tokens + (now - this.at) / this.every);
     this.at = now;
     if (this.tokens < 1) return false;
     this.tokens -= 1;

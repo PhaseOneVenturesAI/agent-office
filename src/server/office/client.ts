@@ -1,5 +1,6 @@
 import type { WebSocket } from 'ws';
 import { EMOTE_EVERY, EmoteBucket } from '../../shared/emotes.js';
+import { PUNCH_BURST, PUNCH_EVERY } from '../../shared/protocol.js';
 import type { PeerInfo } from '../../shared/protocol.js';
 
 /** A viewer with more than this waiting to go out skips terminal output, and gets a fresh snapshot once it catches up. */
@@ -23,6 +24,8 @@ export interface Client {
   /** When each rate-limited thing they do was last let through, by name (see throttle). */
   throttles: Map<string, number>;
   emotes: EmoteBucket;
+  /** The boop rate limit (see the punch message), its own so a dance never eats a punch. */
+  punches: EmoteBucket;
   /** When this client last said it was typing, per terminal (see 'term.typing'). */
   typingAt: Map<string, number>;
   /** Cleared at each heartbeat ping and set again by the pong; still clear at the next one means gone. */
@@ -42,6 +45,7 @@ export function newClient(id: string, ws: WebSocket, who: { accountId: string | 
     throttles: new Map(),
     // A little more lenient than the page's own, so emotes it let through aren't dropped for arriving bunched up.
     emotes: new EmoteBucket(EMOTE_EVERY * 0.8),
+    punches: new EmoteBucket(PUNCH_EVERY * 0.8, PUNCH_BURST),
     typingAt: new Map(),
     isAlive: true,
     peer,

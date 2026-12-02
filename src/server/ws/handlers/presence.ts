@@ -1,6 +1,7 @@
 // People in the office: walking about, reaching for things, sitting, carrying issue cards, emotes,
 // their name and look, what they have open, voice and screen sharing, and chat.
 import type { ChatLine, PresenceClientMsg } from '../../../shared/protocol.js';
+import { PUNCH_REACH } from '../../../shared/protocol.js';
 import { seatHereOn } from '../../../shared/maps/index.js';
 import { sanitizeLook } from '../../../shared/avatar.js';
 import { EMOTE_BY_ID, isEmote } from '../../../shared/emotes.js';
@@ -67,6 +68,18 @@ export const presenceHandlers = {
     const e = EMOTE_BY_ID.get(msg.emote)!;
     if (!e.loop) setTimeout(() => void (c.peer.emote?.at === at && delete c.peer.emote), e.seconds * 1000 + 1000);
     ctx.toNeighbors(c, { t: 'peer.emote', id: c.id, emote: msg.emote, at }, true);
+  },
+  punch(ctx, c, msg) {
+    // A boop only lands on a peer standing on the same floor, within reach (twice the page's, as
+    // positions on the wire lag a step behind). Nobody on the 2D view is standing anywhere.
+    const target = ctx.clients.get(str(msg.to, 32));
+    if (!target || target === c || target.out || c.peer.lite || target.peer.lite) return;
+    if (target.peer.floor !== c.peer.floor) return;
+    const dx = target.peer.x - c.peer.x;
+    const dz = target.peer.z - c.peer.z;
+    if (Math.hypot(dx, dz) > PUNCH_REACH * 2 || Math.abs(target.peer.y - c.peer.y) > 2) return;
+    if (!c.punches.take(Date.now())) return;
+    ctx.toNeighbors(c, { t: 'peer.punch', from: c.id, to: target.id }, true);
   },
   sit(ctx, c, msg) {
     // Everyone sees them sit down (or get up), and anyone who comes in later finds them sitting.
