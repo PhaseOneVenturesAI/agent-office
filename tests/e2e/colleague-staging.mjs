@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { accounts, linkFixture, manager, owner, root, stage, startOffice, teammate } from './colleague-fixtures.mjs';
+import { accounts, linkFixture, manager, owner, root, secondTeammate, stage, startOffice, teammate } from './colleague-fixtures.mjs';
 import { admitOwner, connect, floorBoundary, hqChatBoundary, leadBoundary, migrated, migrationMode,
   queueBoundary, retiredMessages, studioLinkBoundary } from './colleague-protocol.mjs';
 import { boardsAndWorker, chatBetween, colleague, desktopPitch, floorChecks, hqShortcuts, launchBrowser, phoneChecks,
   queueAdd, queueRemove, screenShare, voiceBetween, westWall } from './colleague-browser.mjs';
+import { phoneQueueWalk } from './colleague-queue-phone.mjs';
 
 const label = process.env.COLLEAGUE_E2E_LABEL || '';
 assert.match(label, /^[a-z0-9-]*$/);
@@ -137,6 +138,9 @@ async function run() {
       await client.context.close();
     }
     desktops.clear();
+
+    await check([teammate.key, secondTeammate.key], '400px queue ownership, refusal, reload and cancellation', () =>
+      phoneQueueWalk(browser, url, sandbox, (name, page) => shot(`queue-phone-${name}`, page)));
 
     for (const a of [manager, teammate]) {
       let phone;

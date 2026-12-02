@@ -76,9 +76,10 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
       await page.waitForFunction(() => window.__office.player.enabled);
     }
     const me = (await (await context.request.get('/api/whoami')).json()).me;
-    assert.deepEqual(me, { admin: false, account: { name: account.name, role: account.role } });
+    assert.deepEqual(me, { admin: false, account: { id: account.id, name: account.name, role: account.role } });
     const welcome = received.find(f => f.t === 'welcome');
     assert.ok(welcome, 'authenticated socket welcome');
+    assert.deepEqual(welcome.me, me);
     const peer = welcome.peers.find(p => p.id === welcome.you);
     assert.equal(peer?.name, account.name, 'verified account name overrides saved display name');
     assert.equal(peer.color, account.avatar);
