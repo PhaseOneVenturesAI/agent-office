@@ -138,12 +138,12 @@ async function run() {
         return voice;
       });
       await check(owner.key, 'Hire a hosted worker and send live terminal input', () => hireAndTerminal(admin, shot));
-      await check(owner.key, 'Hosted plan limits and provider tabs', () => hostedLimits(admin, shot));
       await check(owner.key, 'Admin queue add and remove', async () => {
-        const task = await queueAdd(admin, shot);
+        const task = await queueAdd(admin, shot, { expand: false });
         await queueRemove(admin, task);
         return { removed: task.id };
       });
+      await check(owner.key, 'Hosted plan limits and provider tabs', () => hostedLimits(admin, shot));
     }
     if (pair.every(Boolean)) {
       await check([manager.key, teammate.key], 'Screen share and remote TV', () => screenShare(...pair));

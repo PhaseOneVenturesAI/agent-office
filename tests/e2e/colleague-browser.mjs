@@ -115,7 +115,7 @@ export async function close(page, dialog, key = false) {
   if (key) await page.keyboard.press('Escape');
   else await button.click();
   await dialog.waitFor({ state: 'hidden' });
-  if (!(await page.getByRole('dialog').count())) await page.waitForFunction(() => !window.__office || window.__office.player.hasMouse);
+  if (!(await page.getByRole('dialog').count())) await page.waitForFunction(() => !window.__office?.player.canLock || window.__office.player.hasMouse);
 }
 
 export async function elevator(page) {
@@ -313,7 +313,7 @@ export async function boardsAndWorker({ page, account }, shot) {
   return { boards: [issueTitle, pullTitle], sharedWorker: 'Stencil', privateWorkerVisible: account.key === 'manager-name' || account.role === 'admin' };
 }
 
-export async function queueAdd({ page, account }, shot) {
+export async function queueAdd({ page, account }, shot, { expand = true } = {}) {
   await menu(page, /^.*Task queue/);
   const dialog = page.getByRole('dialog', { name: 'Task queue', exact: true });
   const title = `Fixture task from ${account.name}`;
@@ -321,8 +321,13 @@ export async function queueAdd({ page, account }, shot) {
   await dialog.getByRole('textbox', { name: 'New task' }).fill(prompt);
   await dialog.getByRole('button', { name: 'Add to queue' }).click();
   const row = dialog.locator('li.queued').filter({ has: page.getByText(title, { exact: true }) });
-  await row.locator('summary').click();
-  assert.equal(await row.locator('.queue-prompt').innerText(), prompt);
+  await row.waitFor();
+  if (expand) {
+    await row.locator('summary').click();
+    const detail = row.locator('.queue-prompt');
+    await detail.waitFor();
+    assert.equal(await detail.innerText(), prompt);
+  }
   await shot(`${account.key}-queue-1280`, page);
   await close(page, dialog);
   const task = await page.evaluate(name => window.__office.store.queue.tasks.find(t => t.title === name), title);
@@ -375,6 +380,7 @@ export async function phoneChecks(client, shot) {
   assert.equal(await page.evaluate(() => innerWidth === 400 && document.documentElement.scrollWidth <= innerWidth), true);
   await shot(`${account.key}-queue-400`, page);
   await close(page, queue);
+  await page.waitForFunction(() => !document.querySelector('#toasts .toast'));
   await shot(`${account.key}-400`, page);
   return { width: 400, floorOptions: names };
 }
@@ -414,6 +420,7 @@ export async function hireAndTerminal({ account, page, received }, shot, { lite 
   await activeTerminal.press('Enter');
   await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Received: x'));
   assert.ok(received.some(f => f.t === 'term.data' && f.workerId === worker.id), 'worker terminal received actual server frames');
+  await page.waitForFunction(() => !document.querySelector('#toasts .toast'));
   await shot(`${account.key}-terminal-${lite ? 400 : 1280}`, page);
   await close(page, page.getByRole('dialog').filter({ has: activeTerminal }));
   return { worker: worker.id, terminalRoundTrip: true };
@@ -425,10 +432,13 @@ export async function hostedLimits({ page }, shot) {
     await menu.getByRole('menuitemcheckbox', { name: /Plan limits/ }).click();
     await page.keyboard.press('Escape');
   }
-  // Release the browser's mouse lock as a player would before clicking the HUD.
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => document.exitPointerLock());
-  await page.waitForFunction(() => document.pointerLockElement === null);
+  // Use the supported desktop camera mode with a persistent cursor for HUD clicks.
+  await menu(page, /Settings/);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const thirdPerson = settings.getByRole('radio', { name: /Third person/ });
+  if (!(await thirdPerson.isVisible())) await settings.getByRole('tab', { name: 'You', exact: true }).click();
+  await thirdPerson.click();
+  await close(page, settings);
   const panel = page.locator('#limits');
   await panel.getByRole('tab', { name: 'Claude' }).click();
   await panel.getByRole('heading', { name: /^Claude limits/ }).waitFor();
