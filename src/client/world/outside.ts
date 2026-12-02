@@ -360,11 +360,10 @@ export function buildStreet(group: THREE.Group, colliders: Collider[], night: Ni
   for (const [x, z, s] of trees) {
     const t = tree(s);
     t.position.set(x, G, z);
+    forest.add(t);
     // Its trunk, which you (or a car) can't go through.
     const r = 0.26 * s;
-    const collider = { minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, bottom: G, top: G + 2.2 * s };
-    colliders.push(collider);
-    forest.add(t);
+    colliders.push({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, bottom: G, top: G + 2.2 * s });
   }
   group.add(mergeByMaterial(forest));
 

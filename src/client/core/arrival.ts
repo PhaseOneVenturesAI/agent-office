@@ -25,7 +25,6 @@ import type { Ctx } from './context';
 import type { CoreState } from './ctx';
 import { builtFloors, pastTheWing } from './floors';
 import type { Parts } from './parts';
-const ARRIVED_TO_APPROVE = new URL(location.href).searchParams.has('link');
 
 export type ArrivalParts = Pick<Parts, 'worlds' | 'place' | 'travel' | 'maps' | 'views' | 'cards' | 'hoops' | 'bar' | 'golf' | 'bargames' | 'cars' | 'focus'>;
 
@@ -158,8 +157,7 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
     // Someone who just joined starts here: their workers need their own Claude sign-in first.
     if (!signInsGreeted) {
       signInsGreeted = true;
-      // Opened from a Mac link approval: that dialog comes first; Menu → Your sign-ins stays available.
-      if (needsSigningIn() && !ARRIVED_TO_APPROVE) openSignIns(net, 'Welcome! Sign in to Claude so the workers you hire run on your own plan, and to GitHub so what you do on the boards is yours.');
+      if (needsSigningIn()) openSignIns(net, 'Welcome! Sign in to Claude so the workers you hire run on your own plan, and to GitHub so what you do on the boards is yours.');
     }
   });
   ctx.messages.on('signins.needed', (msg) => openSignIns(net, msg.why));
@@ -198,10 +196,9 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
     }
     const n = store.floors.findIndex((f) => f.id === store.floor);
     $('project-meta').classList.remove('lobby');
-    const name = store.floors[n]?.name ?? p.name;
-    $('project-name').textContent = `🏢 ${name}`;
+    $('project-name').textContent = `🏢 ${p.name}`;
     $('project-meta').textContent = [n >= 0 && `🛗 floor ${n + 1} of ${store.floors.length}`, p.branch && `⎇ ${p.branch}`, p.dir, `default: ${providerLabel(p.defaultProvider, p)}`].filter(Boolean).join(' · ');
-    ctx.world().setProjectName(name);
+    ctx.world().setProjectName(p.name);
   }
   store.on('floors', renderProject);
   store.on('project', renderProject);

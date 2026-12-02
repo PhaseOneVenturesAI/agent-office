@@ -1,23 +1,23 @@
-// Start a disposable production-bundle office and exercise its actual browser and protocol entry points.
-// Run after npm run build: node --import tsx tests/e2e/colleague-staging.mjs
+// Production client and server, disposable local office, and no off-host provider calls.
+// After building: node --import tsx tests/e2e/colleague-staging.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { accounts, linkFixture, manager, owner, root, secondTeammate, stage, startOffice, teammate } from './colleague-fixtures.mjs';
-import { admitOwner, connect, floorBoundary, hqChatBoundary, leadBoundary, migrated, migrationMode,
-  queueBoundary, retiredMessages, studioLinkBoundary } from './colleague-protocol.mjs';
-import { boardsAndWorker, chatBetween, colleague, desktopPitch, floorChecks, hqShortcuts, launchBrowser, phoneChecks,
-  queueAdd, queueRemove, screenShare, voiceBetween, westWall } from './colleague-browser.mjs';
+import { accounts, manager, owner, root, secondTeammate, stage, startOffice, teammate } from './colleague-fixtures.mjs';
+import { connect, floorBoundary, queueBoundary, retiredIntegration } from './colleague-protocol.mjs';
+import { boardsAndWorker, chatBetween, colleague, floorChecks, hireAndTerminal, hostedLimits, hostedMenu, launchBrowser,
+  phoneChecks, queueAdd, queueRemove, screenShare, voiceBetween, westWall } from './colleague-browser.mjs';
 import { phoneQueueWalk } from './colleague-queue-phone.mjs';
 
 const label = process.env.COLLEAGUE_E2E_LABEL || '';
 assert.match(label, /^[a-z0-9-]*$/);
 assert.ok(existsSync(join(root, 'dist/public/index.html')), 'Build the client first with npm run build');
-const output = join(root, '.paradev/shots-e2e-colleagues', label);
+const output = join(root, '.paradev/shots-hosted-only', label);
 mkdirSync(output, { recursive: true });
 const savePath = join(output, 'report.json');
-const report = { head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+const report = { route: JSON.parse(process.env.COLLEAGUE_E2E_ROUTE || 'null'),
+  head: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   roles: Object.fromEntries(accounts.map(a => [a.key, a.name])), checks: [], screenshots: [] };
 const shot = async (name, page) => {
   const path = join(output, `${name}.png`);
@@ -31,143 +31,160 @@ async function check(viewers, name, run) {
     const evidence = await run();
     for (const role of roles) report.checks.push({ role, name, result: 'pass', ...(evidence ? { evidence } : {}) });
     console.log(`PASS ${roles.join(', ')} / ${name}`);
-    return { ok: true, evidence };
+    return evidence;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     for (const role of roles) report.checks.push({ role, name, result: 'fail', reason });
     console.error(`FAIL ${roles.join(', ')} / ${name}\n${reason}`);
-    return { ok: false };
   } finally {
     writeFileSync(savePath, JSON.stringify(report, null, 2) + '\n');
   }
 }
 
+function filesOf(dir) {
+  return new Map(readdirSync(dir, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name)).map(file => [relative(dir, file), readFileSync(file)]));
+}
+
+async function upgrade(legacy) {
+  const sandbox = stage({ legacy });
+  const original = filesOf(join(sandbox.dir, 'pre-removal'));
+  const accountFile = join(sandbox.data, 'accounts.json');
+  const accountsOf = () => {
+    const state = JSON.parse(readFileSync(accountFile, 'utf8'));
+    return { ...state, accounts: state.accounts.map(({ lastSeenAt, ...account }) => account) };
+  };
+  const accountsBefore = accountsOf();
+  const queueBefore = readFileSync(sandbox.queueFile);
+  const log = join(output, `upgrade-${legacy}.log`);
+  let office;
+  try {
+    office = await startOffice(sandbox, log);
+    for (const account of accounts) {
+      const socket = await connect(office.url, sandbox, account, 'plimbo');
+      try {
+        await floorBoundary(socket);
+        assert.equal(socket.welcome.queue.tasks[0]?.id, 'preserved-task');
+        const nodeState = await socket.wait(f => f.t === 'nodes');
+        assert.deepEqual(nodeState.state.nodes, []);
+        if (account === owner) {
+          await retiredIntegration(office.url, socket);
+          const book = await socket.request({ t: 'floor.go', floor: 'draft-archive' }, f => f.t === 'floor.enter');
+          assert.deepEqual(book.designBook?.screens, ['Welcome screen']);
+          assert.ok(socket.welcome.floors.find(f => f.id === 'draft-archive')?.isNew);
+        }
+      } finally { socket.close(); }
+    }
+    assert.equal(await office.stop(), 0);
+    assert.doesNotMatch(readFileSync(log, 'utf8'), /invalid|couldn't|blocked staging network|(?:^|\n)Error:/i);
+    const current = filesOf(sandbox.data);
+    for (const [file, expected] of original) assert.deepEqual(current.get(file), expected, file);
+    assert.deepEqual(accountsOf(), accountsBefore, 'account identities, roles and credentials are preserved across sign-in');
+    assert.deepEqual(readFileSync(sandbox.queueFile), queueBefore);
+    return { filesVerified: [...original.keys(), 'accounts.json', 'plimbo/.agent-office/queue.json'].sort() };
+  } finally {
+    await office?.stop();
+    sandbox.cleanup();
+  }
+}
+
 async function run() {
   const sandbox = stage();
-  const legacy = readFileSync(sandbox.legacyFile);
-  const nonOwners = accounts.filter(a => a !== owner);
-  const sockets = new Map(), desktops = new Map();
-  let office, ownerSocket, link, browser;
+  const desktops = new Map();
+  let office, browser;
   try {
     office = await startOffice(sandbox, join(output, 'office.log'));
     const { url } = office;
-    await check('all', 'Eight pre-#129 rows migrate; the legacy file is retained', () => {
-      assert.deepEqual(readFileSync(sandbox.legacyFile), legacy);
-      return migrated(sandbox);
-    });
-    ownerSocket = await connect(url, sandbox, owner);
-    link = await linkFixture(url, sandbox, ownerSocket.cookie);
-    let ownerView;
-    const reference = await check('owner', 'Positive controls for Studio, private needs, limits and T3 cost reservation', async () => {
-      ownerView = await admitOwner(ownerSocket, link);
-      return { studio: ownerView.studio.name, needsVisible: true, macLimitsVisible: true, cost: 'Asked in T3' };
-    });
-    assert.ok(reference.ok, 'the owner control check must pass before testing role boundaries');
-
-    for (const a of nonOwners) {
-      await check(a.key, 'Server role session', async () => {
-        const socket = await connect(url, sandbox, a, a.manager ? 'hq' : 'plimbo');
-        sockets.set(a.key, socket);
-        assert.equal(socket.welcome.floor, a.manager ? 'hq' : 'plimbo');
-        return { floor: socket.welcome.floor, role: socket.welcome.me.account.role };
+    for (const account of accounts) {
+      await check(account.key, 'Hosted server account, role and floor list', async () => {
+        const socket = await connect(url, sandbox, account, 'plimbo');
+        try { return await floorBoundary(socket); }
+        finally { socket.close(); }
       });
-      const socket = sockets.get(a.key);
-      if (!socket) continue;
-      await check(a.key, 'Server private floor entry and visibility', () => floorBoundary(socket, ownerView.studio));
-      await check(a.key, 'Server lead chat, needs and pitch write permissions', () => leadBoundary(socket, ownerSocket, link, ownerView));
-      await check(a.key, 'Server Studio, pairing, pitch assets and plan limits', () => studioLinkBoundary(url, sandbox, socket, link, ownerView));
-      await check(a.key, 'Retired cubby messages are ignored', () => retiredMessages(socket));
     }
-    if (sockets.has(manager.key) && sockets.has(teammate.key)) {
-      await check([manager.key, teammate.key], 'HQ room chat is private and absent from teammate history', () =>
-        hqChatBoundary(sockets.get(manager.key), sockets.get(teammate.key), ownerSocket, url, sandbox));
-    }
-    for (const socket of sockets.values()) socket.close();
-    sockets.clear();
 
     browser = await launchBrowser();
-    // Open each session in the foreground for its welcome screen, then keep all four connected.
-    for (const a of nonOwners) {
-      await check(a.key, '3D local sign-in, account name and avatar swatch', async () => {
-        const client = await colleague(browser, url, sandbox, a);
-        desktops.set(a.key, client);
-        return { width: 1280, name: a.name, avatar: a.avatar };
+    for (const account of accounts) {
+      await check(account.key, '3D sign-in and account avatar at 1280px', async () => {
+        const client = await colleague(browser, url, sandbox, account);
+        desktops.set(account.key, client);
       });
     }
     for (const [key, client] of desktops) {
-      await check(key, 'Elevator floor names, private floors and actual rides', () => floorChecks(client, shot));
-      await check(key, 'West wall/window collision and retired hall controls', () => westWall(client, shot));
-      await check(key, 'Issue and PR boards, task card and worker sharing', () => boardsAndWorker(client, shot));
+      await check(key, 'Public floors, elevator rides and hosted menu', async () => ({
+        ...await floorChecks(client, shot), ...await hostedMenu(client),
+      }));
+      await check(key, 'West wall and machine display without retired fixtures', () => westWall(client, shot));
+      await check(key, 'Issue and PR boards and worker sharing', () => boardsAndWorker(client, shot));
     }
-
+    const admin = desktops.get(owner.key);
     const pair = [desktops.get(manager.key), desktops.get(teammate.key)];
-    const pairKeys = [manager.key, teammate.key];
-    if (pair.every(Boolean)) {
-      await check(pairKeys, 'Bidirectional text chat uses verified account names and colours', () => chatBetween(...pair));
-      const voice = await check(pairKeys, 'WebRTC audio, push-to-talk, mute, proximity and leave', () => voiceBetween(...pair));
-      if (voice.ok) await check(pairKeys, 'WebRTC connection closes when a manager rides into HQ', () => {
-        assert.equal(voice.evidence.crossFloorConnection, false, 'media must disconnect across the private floor boundary');
+    if (admin && pair[1]) {
+      await check([owner.key, teammate.key], 'Text chat with verified names and colours', () => chatBetween(admin, pair[1]));
+      await check([owner.key, teammate.key], 'WebRTC audio in both directions, proximity and floor isolation', async () => {
+        const voice = await voiceBetween(admin, pair[1], () => shot('owner-voice-1280', admin.page));
+        assert.equal(voice.crossFloorConnection, false);
+        return voice;
       });
-      await check(pairKeys, 'Screen sharing menu, remote viewer and lounge TV entry', () => screenShare(...pair));
+      await check(owner.key, 'Hire a hosted worker and send live terminal input', () => hireAndTerminal(admin, shot));
+      await check(owner.key, 'Hosted plan limits and provider tabs', () => hostedLimits(admin, shot));
+      await check(owner.key, 'Admin queue add and remove', async () => {
+        const task = await queueAdd(admin, shot);
+        await queueRemove(admin, task);
+        return { removed: task.id };
+      });
+    }
+    if (pair.every(Boolean)) {
+      await check([manager.key, teammate.key], 'Screen share and remote TV', () => screenShare(...pair));
       const tasks = [];
-      for (const client of pair) {
-        const result = await check(client.account.key, 'Create and expand a queued task', () => queueAdd(client, shot));
-        tasks.push(result.evidence);
-      }
+      for (const client of pair) tasks.push(await check(client.account.key, 'Create and expand a queued task', () => queueAdd(client, shot)));
       if (tasks.every(Boolean)) {
         for (const [index, client] of pair.entries()) {
-          await check(client.account.key, 'Server queue cancellation and limit permissions', async () => {
+          await check(client.account.key, 'Queue ownership and queue limit boundaries', async () => {
             const socket = await connect(url, sandbox, client.account, 'plimbo');
             try { return await queueBoundary(socket, tasks[1 - index]); }
             finally { socket.close(); }
           });
         }
         for (const [index, client] of pair.entries()) {
-          await check(client.account.key, 'Cancel own task in the queue', () => queueRemove(client, tasks[index]));
+          await check(client.account.key, 'Cancel own queued task', () => queueRemove(client, tasks[index]));
         }
       }
     }
 
     for (const [key, client] of desktops) {
-      const pitch = await check(key, '3D pitch and HQ visibility', () => desktopPitch(client, shot));
-      if (client.account.manager && pitch.ok) await check(key, '3D HQ hides project work shortcuts', () => hqShortcuts(client));
-      await check(key, '3D browser console and network isolation', () => {
+      await check(key, '3D console and off-origin isolation', () => {
         assert.deepEqual(client.errors, []);
         assert.deepEqual(client.blocked, []);
       });
       await client.context.close();
     }
-    desktops.clear();
 
-    await check([teammate.key, secondTeammate.key], '400px queue ownership, refusal, reload and cancellation', () =>
+    await check([teammate.key, secondTeammate.key], '400px queue ownership, refusal, reload and removal', () =>
       phoneQueueWalk(browser, url, sandbox, (name, page) => shot(`queue-phone-${name}`, page)));
 
-    for (const a of [manager, teammate]) {
-      let phone;
-      try {
-        await check(a.key, '/lite sign-in and verified identity at 400px', async () => { phone = await colleague(browser, url, sandbox, a, { lite: true }); });
-        if (!phone) continue;
-        await phoneChecks(phone, shot, (name, f) => check(a.key, name, f));
-        await check(a.key, '/lite browser console and network isolation', () => {
+    for (const account of [owner, manager, teammate]) {
+      await check(account.key, '/lite Access sign-in, floor picker and queue at 400px', async () => {
+        const phone = await colleague(browser, url, sandbox, account, { lite: true });
+        try {
+          const result = await phoneChecks(phone, shot);
+          if (account === owner) await check(owner.key, '400px hire and live terminal', () => hireAndTerminal(phone, shot, { lite: true }));
           assert.deepEqual(phone.errors, []);
           assert.deepEqual(phone.blocked, []);
-        });
-      } finally { await phone?.context.close(); }
+          return result;
+        } finally { await phone.context.close(); }
+      });
     }
   } finally {
     await browser?.close();
-    for (const socket of sockets.values()) socket.close();
-    ownerSocket?.close();
-    link?.close();
     await office?.stop();
     sandbox.cleanup();
   }
 }
 
-await check('all', 'Staging office and browser lifecycle', run);
-for (const [mode, title] of [['missing', 'starts without a cubbies.json'], ['malformed-rows', 'keeps valid colours when legacy rows are malformed'],
-  ['invalid-json', 'starts with unreadable legacy JSON and preserves it']]) {
-  await check('all', `Migration ${title}`, () => migrationMode(mode, output));
+if (process.env.COLLEAGUE_E2E_UPGRADE_ONLY !== '1') await check('all', 'Staging office and browser lifecycle', run);
+for (const mode of ['valid', 'malformed']) {
+  await check('all', `Hosted upgrade preserves ${mode} retired data and opens only public floors`, () => upgrade(mode));
 }
 const failed = report.checks.filter(c => c.result === 'fail').length;
 console.log(`${report.checks.length - failed} passed, ${failed} failed. Evidence: ${relative(root, savePath)}`);

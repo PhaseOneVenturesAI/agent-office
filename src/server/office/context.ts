@@ -10,9 +10,6 @@ import type { Deploys } from '../deploys.js';
 import type { Costwall } from '../costwall.js';
 import type { Hygiene } from '../hygiene.js';
 import type { Deliveries } from '../delivery/index.js';
-import type { HQ } from '../hq/index.js';
-import type { Drafts } from '../drafts/index.js';
-import type { OwnerAppearance } from '../hq/owner-appearance.js';
 import type { Nodes } from '../nodes.js';
 import type { CloudflareAccess } from '../cloudflare.js';
 import type { ModelCatalogue } from '../models.js';
@@ -35,6 +32,7 @@ import type { LeaveOnMerge } from '../leave-on-merge.js';
 import type { ChatLog } from '../history.js';
 import type { Arcade, HighScores } from '../cabinet.js';
 import type { AgentProvider, FloorInfo, Me, ServerMsg, ServiceInfo, ServicesState, SignInKind, WorkerInfo } from '../../shared/protocol.js';
+import type { FloorDesigns } from '../floor-designs.js';
 import type { Client } from './client.js';
 import type { Spot } from './input.js';
 
@@ -65,6 +63,7 @@ export interface Core {
 
 /** Made once the hook server listens, before any floor opens (office/services.ts). */
 export interface BuildingServices {
+  floorDesigns: FloorDesigns;
   sky: Sky;
   themes: Themes;
   maps: Maps;
@@ -80,9 +79,6 @@ export interface BuildingServices {
   costwall: Costwall;
   /** The team's joined computers (☰ → 🛰️ Satellites). */
   nodes: Nodes;
-  ownerAppearance: OwnerAppearance;
-  drafts: Drafts;
-  hq: HQ;
   deliveries: Deliveries;
   /** Cloudflare Access sign-in, when the office runs behind it (see server/cloudflare.ts). */
   cloudflare?: CloudflareAccess;
@@ -136,14 +132,13 @@ export interface FloorHelpers {
   floorOf(c: Client): Floor | undefined;
   /** The floor a worker sits on. Worker ids are unique across the building. */
   workerFloor(workerId: string): Floor | undefined;
-  floorVisible(id: string, c: Pick<Client, 'accountId'>): boolean;
-  floorInfos(c?: Pick<Client, 'accountId'>): FloorInfo[];
+  floorInfos(): FloorInfo[];
   /** The elevator's counts change with every worker update; tell everyone at most a few times a second. */
   floorsChanged(): void;
   /** Drops a `floorsChanged` still waiting to go out (the office is closing). */
   cancelFloorsChanged(): void;
   /** Where someone arriving goes: the floor they asked for, else the first one there is. */
-  arrivalFloor(wanted: string | null, c?: Pick<Client, 'accountId'>): Floor | undefined;
+  arrivalFloor(wanted: string | null): Floor | undefined;
   /**
    * Stops and takes `floor` off the building: everyone on it rides the elevator to
    * the next floor, or out to the lobby if it was the last (the roof goes with it), and its workers stop.

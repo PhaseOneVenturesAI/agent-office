@@ -1,5 +1,5 @@
-import { hq } from '../../features/hq/world';
 import * as THREE from 'three';
+import { designBook } from '../../features/design-book/world';
 import type { WallRect } from '../../../shared/decor';
 import type { FloorPalette } from '../../../shared/floors';
 import { street } from '../outside';
@@ -16,7 +16,6 @@ import { green, tee } from '../../features/golf/world';
 import { stack } from '../stack';
 import { tower } from '../tower';
 import { hoop } from '../../features/basketball/world';
-import { launched } from '../../features/drafts/launched';
 import { kitchen } from '../kitchen';
 import { signs } from '../desksigns';
 import type { Collider, DeskView, Interactable, Office, OfficeHandles } from '../types';
@@ -61,7 +60,6 @@ function floorPlan() {
     jukebox,
     cabinet,
     bookshelf,
-    launched,
     kitchen,
     plants,
     lamps,
@@ -69,13 +67,13 @@ function floorPlan() {
     signs,
     loft,
     meetingRoom,
+    designBook,
     elevator,
     garageLift,
     gong,
     hoop,
     whiteboard,
     clearOfStairs,
-    hq,
   ] as const;
 }
 

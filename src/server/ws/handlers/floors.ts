@@ -1,6 +1,5 @@
 // The building's floors: riding the elevator between them and up to the roof, and adding and taking
 // off floors.
-import { floorTitle } from '../../hq/floor-titles.js';
 import type { FloorClientMsg } from '../../../shared/protocol.js';
 import { ROOF } from '../../../shared/rooftop.js';
 import { arrivalSpot, str } from '../../office/input.js';
@@ -11,11 +10,10 @@ export const projectView: ViewPieces['project'] = (_ctx, floor) => floor?.projec
 export const floorHandlers = {
   'floor.go'(ctx, c, msg) {
     if (msg.floor === ROOF) {
-      if (ctx.floorInfos(c).some(f => !f.cloning)) ctx.goToRoof(c);
+      if (ctx.floors.size) ctx.goToRoof(c);
       else ctx.warn(c, 'There is no building to go up on yet');
       return;
     }
-    if (!ctx.floorVisible(str(msg.floor, 64), c)) return ctx.warn(c, 'No such floor');
     const floor = ctx.floors.get(str(msg.floor, 64));
     if (!floor) ctx.warn(c, ctx.building.pending().some((d) => d.id === msg.floor) ? "That floor is still being cloned — it'll be ready in a moment" : 'No such floor');
     else ctx.goToFloor(c, floor, arrivalSpot(msg.at));
@@ -35,7 +33,7 @@ export const floorHandlers = {
         who,
         (def) => {
           ctx.floorsChanged();
-          ctx.toastAll(`🛗 ${who} is adding a floor for ${floorTitle(ctx, def)}…`);
+          ctx.toastAll(`🛗 ${who} is adding a floor for ${def.repo ?? def.name}…`);
         },
         c.accountId,
       )
@@ -45,7 +43,7 @@ export const floorHandlers = {
         const floor = ctx.openFloor(r);
         if (!floor) return ctx.sendTo(c, { t: 'floor.added', repo, error: `Cloned ${r.repo}, but couldn't open its floor — see the office's log` });
         console.log(`  ${who} added a floor for ${r.repo} (${r.dir})`);
-        ctx.toastAll(`🛗 New floor: ${floorTitle(ctx, r)}, added by ${who}`);
+        ctx.toastAll(`🛗 New floor: ${r.name}, added by ${who}`);
         ctx.sendTo(c, { t: 'floor.added', repo, floor: floor.id });
       });
   },
@@ -54,14 +52,12 @@ export const floorHandlers = {
     const admin = ctx.meOf(c.accountId).admin;
     const id = str(msg.floor, 64);
     const def = ctx.building.pending().find((d) => d.id === id);
-    if (!ctx.floorVisible(id, c)) return ctx.warn(c, 'No such floor');
     const err = ctx.building.cancel(id, `${who} stopped the clone`, (owner) => admin || (!!owner && owner === c.accountId));
     if (err) ctx.warn(c, err);
-    else ctx.toastAll(`🛗 ${who} stopped cloning ${def ? floorTitle(ctx, def) : 'a floor'}`);
+    else ctx.toastAll(`🛗 ${who} stopped cloning ${def?.repo ?? def?.name ?? 'a floor'}`);
   },
   'floor.remove'(ctx, c, msg) {
     const who = c.peer.name;
-    if (!ctx.floorVisible(str(msg.floor, 64), c)) return ctx.warn(c, 'No such floor');
     // Everyone's workers on it stop: admins do it.
     if (!ctx.meOf(c.accountId).admin) return ctx.warn(c, 'Only admins can take a floor off the building');
     const id = str(msg.floor, 64);

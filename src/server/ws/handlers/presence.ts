@@ -125,7 +125,6 @@ export const presenceHandlers = {
     const target = ctx.clients.get(str(msg.to, 32));
     const floor = c.peer.floor;
     if (!target || target === c || target.out || c.peer.lite || target.peer.lite || target.peer.floor !== floor) return;
-    if (floor && (!ctx.floorVisible(floor, c) || !ctx.floorVisible(floor, target))) return;
     ctx.sendTo(target, { t: 'rtc', from: c.id, data: msg.data });
   },
   chat(ctx, c, msg) {

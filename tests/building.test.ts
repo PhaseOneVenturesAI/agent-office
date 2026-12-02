@@ -83,3 +83,24 @@ test('the floor the office was started in comes off too, stays off after a resta
   assert.equal(third.ensureLocal(defs[0].dir, 'the office')?.id, 'api');
   assert.deepEqual(third.list().map((d) => d.id), ['web', 'docs', 'api']);
 });
+
+test('retired private floors stay hidden and survive edits to the public floor list', (t) => {
+  const { root, dataDir, defs } = office(t);
+  const file = path.join(dataDir, 'floors.json');
+  const retired = [
+    { id: 'hq', name: 'HQ', dir: path.join(dataDir, 'hq', 'hq'), addedBy: 'Owner' },
+    { id: 'hq-2', name: 'HQ', dir: path.join(dataDir, 'hq', 'hq-2'), addedBy: 'Owner' },
+    { id: 'studio-old', name: 'Studio', dir: path.join(root, 'studio-old'), draft: true, privateField: 'retain' },
+  ];
+  const publicHQ = { ...defs[0], id: 'hq-3', name: 'hq' };
+  writeFileSync(file, JSON.stringify([...retired, ...defs, publicHQ]));
+  const building = new Building(dataDir, root);
+  assert.deepEqual(building.list().map(d => d.id), ['api', 'web', 'docs', 'hq-3']);
+  assert.equal(building.ensureLocal(retired[2].dir, 'the office'), undefined);
+  assert.equal(building.remove('hq'), 'No such floor');
+
+  building.remove('web');
+  const rows = JSON.parse(readFileSync(file, 'utf8'));
+  for (const row of retired) assert.deepEqual(rows.find((r: { id: string }) => r.id === row.id), row);
+  assert.deepEqual(new Building(dataDir, root).list().map(d => d.id), ['api', 'docs', 'hq-3']);
+});

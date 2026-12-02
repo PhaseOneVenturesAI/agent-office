@@ -87,9 +87,6 @@
 .limits .reset { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .limits .meter + .row { margin-top: 3px; }
 .limits .muted { color: var(--muted); font-weight: 600; }
-.limits .limit-accounts { max-height: min(50vh, 360px); overflow: auto; }
-.limits .limit-account { display: grid; gap: 4px; padding-top: 4px; }
-.limits .limit-account + .limit-account { border-top: 1px solid var(--ink); margin-top: 7px; padding-top: 7px; }
 
 /* Workers waiting on you: a count in the Workers panel (click or N to go to them) and arrows at the edge of the screen. */
 #waiting { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 8px; padding: 5px 8px; border: 2px solid var(--ink); border-radius: 10px; background: #ffe3ea; color: var(--ink); font: inherit; font-size: 13px; font-weight: 900; text-align: left; cursor: pointer; }

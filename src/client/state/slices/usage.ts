@@ -1,5 +1,4 @@
 import type { LimitsByProvider, Usage, UsageState } from '../../../shared/protocol';
-import type { MacPlanLimits } from '../../../shared/protocol/mac-limits';
 import type { Slice } from '../store';
 
 declare module '../store' {
@@ -7,7 +6,6 @@ declare module '../store' {
     usage: UsageState;
     /** Each provider's plan limits (Claude, Codex, Kimi), as far as they can be read. */
     limits: LimitsByProvider;
-    macLimits: MacPlanLimits[];
   }
   interface Topics {
     usage: true;
@@ -22,22 +20,16 @@ export const usage: Slice = {
   init(s) {
     s.usage = { total: zeroUsage(), today: zeroUsage(), day: '', pauseHiring: false };
     s.limits = {};
-    s.macLimits = [];
   },
   on: {
     welcome(s, m) {
       s.usage = m.usage;
       s.limits = m.limits;
-      s.macLimits = [];
       return ['usage', 'limits'];
     },
     usage(s, m) {
       s.usage = m.state;
       return ['usage'];
-    },
-    'mac.limits'(s, m) {
-      s.macLimits = m.accounts;
-      return ['limits'];
     },
     limits(s, m) {
       s.limits = m.state;

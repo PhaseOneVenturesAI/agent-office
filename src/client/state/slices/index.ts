@@ -1,6 +1,3 @@
-import { talk } from './talk';
-import { hq } from './hq';
-import { pitch } from './pitch';
 // Every slice of the store, the core's included, in the one order the store runs them in: the order
 // they take in each message and each floor you arrive on, and so the order their topics fire in. On
 // `welcome`, after the map (see map.ts), the floor's topics fire from `floor` on down, then everyone
@@ -16,7 +13,6 @@ import { accounts } from './accounts';
 import { ball } from './ball';
 import { cabinet } from './cabinet';
 import { costwall } from './costwall';
-import { drafts } from './drafts';
 import { cars } from './cars';
 import { decor } from './decor';
 import { deploys } from './deploys';
@@ -75,8 +71,4 @@ export const SLICES: readonly Slice[] = [
   costwall,
   nodes,
   tv,
-  drafts,
-  pitch,
-  hq,
-  talk,
 ];

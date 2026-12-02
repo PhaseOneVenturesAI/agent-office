@@ -100,9 +100,6 @@ export async function joinCommand(argv: string[]): Promise<number> {
   let url = '';
   let name: string | undefined;
   let cloudflareAccess = false;
-  if (argv.some(a => ['--cubbies', '--hq', '--owner-key', '--replace-owner-key', '--floor', '--project', '--lead-provider', '--lead-session', '--lead-profile', '--new-lead', '--lead-bridge'].includes(a.split('=')[0]))) {
-    console.error('removed: use `agent-office link <url>`'); return 2;
-  }
   let token = process.env.AGENT_OFFICE_NODE_TOKEN ?? '';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -134,6 +131,7 @@ export async function joinCommand(argv: string[]): Promise<number> {
     console.error('agent-office join: a join token is needed (--token) — an admin mints one in the office, ☰ → 🛰️ Satellites → Invite a machine');
     return 2;
   }
+
   try { url = officeOrigin(url); } catch { console.error('Use an http(s) office origin without credentials, path, query or fragment'); return 2; }
   let access: Awaited<ReturnType<typeof accessHeaders>> | undefined;
   if (cloudflareAccess) {
