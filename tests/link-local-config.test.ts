@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { projectScope } from '../src/server/cubbies/local/config.js';
+import { registryFile } from '../src/server/link/registry-source.js';
 import { projectLock } from '../src/server/cubbies/local/lock.js';
 import { nativeEnv } from '../src/server/cubbies/local/io.js';
 
@@ -36,7 +37,6 @@ test('native environment strips API routing and inherited approval overrides, pr
 });
 
 test('the harness registry is read from ~/Documents/GitHub/AgentHarness, falling back to ~/Documents/AgentHarness', async (t) => {
-  const { registryFile } = await import('../src/server/cubbies/local/config.js');
   const f = fixture(t);
   assert.equal(registryFile(f.home), path.join(f.home, 'Documents/GitHub/AgentHarness/projects.json'), 'new location when neither exists');
   f.registry({ leadSessionId: session });

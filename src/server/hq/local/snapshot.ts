@@ -3,6 +3,7 @@ import { t3Id } from '../../link/t3/registry.js';
 import { snapshotThreads, threadBlock, threadNeeds, threadStatus } from '../../link/t3/presence.js';
 import { requestStatuses } from '../../link/project-requests.js';
 import { projectRegistry } from '../../link/project-registry.js';
+import { readRegistrySource, RegistrySourceError, type RegistrySource } from '../../link/registry-source.js';
 import { sessionStatuses } from './sessions.js';
 import { localDesign } from '../../cubbies/local/design.js';
 import { boundMacSnapshot } from './bounds.js';
@@ -49,9 +50,17 @@ export function macEntries(registry: unknown) {
 export async function macSnapshot(config: MacConfig, deps: { run?: Run; isAlive?: (pid: number) => boolean; images?: Map<number, Map<string, DesignImage>>; t3?: typeof snapshotThreads } = {}): Promise<MacSnapshot> {
   const frame: MacSnapshot = { t: 'hq.snapshot', computerId: config.computerId, observedAt: Date.now(), projects: [] };
   deps.images?.clear();
-  const registry = projectRegistry(config);
+  let source: RegistrySource;
+  try { source = readRegistrySource(config); }
+  catch (error) {
+    if (!(error instanceof RegistrySourceError)) throw error;
+    // Replace the previous listing so HQ cannot continue using projects from the blocked source.
+    return { ...frame, registryStatus: error.status };
+  }
+  if (source.hasLegacyCopy) frame.registryStatus = 'registry-copy';
+  const registry = projectRegistry(config, source);
   const entries = macEntries(registry);
-  const requests = requestStatuses(config.home);
+  const requests = requestStatuses(config.home, source);
   let appStatus: ReturnType<typeof sessionStatuses> | undefined;
   const status = (ids: unknown[]) => ({ ...(appStatus ??= sessionStatuses(config.home, deps.isAlive))(ids), transport: 'app' as const });
   // Cofounder owns no project; use its explicitly selected local transport.
@@ -66,7 +75,7 @@ export async function macSnapshot(config: MacConfig, deps: { run?: Run; isAlive?
     frame.cofounder = t3Status(id);
     frame.cofounderNeeds = threadNeeds(thread(id));
   } else if (cofounder) frame.cofounder = status([cofounder.leadSessionId, cofounder.leadAppSession]);
-  const needs = readNeeds(path.join(config.home, 'Library/Application Support/AgentHarness/needs.json'));
+  const needs = readNeeds(path.join(source.stateDir, 'needs.json'));
   const seen = new Set<string>();
   const deadline = Date.now() + 8000; let calls = 0;
   const execute: Run = (bin, args, cwd) => {

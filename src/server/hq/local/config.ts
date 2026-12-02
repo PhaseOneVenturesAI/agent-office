@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { registryFile } from '../../cubbies/local/config.js';
+import { registryFile } from '../../link/registry-source.js';
 import { jsonFile, uuid } from '../../cubbies/local/io.js';
 export interface MacConfig { home: string; projectsFile: string; state: string; computerId: string }
 export function configureMac(home = os.homedir()): MacConfig {
