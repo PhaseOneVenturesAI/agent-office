@@ -110,7 +110,7 @@ export async function menu(page, name) {
 }
 
 export async function close(page, dialog, key = false) {
-  const button = dialog.getByRole('button', { name: 'Close', exact: true });
+  const button = dialog.locator('button.close');
   assert.equal(await button.count(), 1);
   if (key) await page.keyboard.press('Escape');
   else await button.click();
@@ -353,7 +353,9 @@ export async function hostedMenu({ page }) {
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await palette.waitFor();
   assert.doesNotMatch((await palette.getByRole('option').allTextContents()).join('\n'), retiredLabel);
-  await close(page, palette);
+  await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => window.__office.player.hasMouse);
   return { menuItems: names.length };
 }
 
@@ -423,6 +425,10 @@ export async function hostedLimits({ page }, shot) {
     await menu.getByRole('menuitemcheckbox', { name: /Plan limits/ }).click();
     await page.keyboard.press('Escape');
   }
+  // Release the browser's mouse lock as a player would before clicking the HUD.
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => document.pointerLockElement === null);
   const panel = page.locator('#limits');
   await panel.getByRole('tab', { name: 'Claude' }).click();
   await panel.getByRole('heading', { name: /^Claude limits/ }).waitFor();

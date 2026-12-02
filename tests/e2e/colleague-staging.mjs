@@ -33,7 +33,7 @@ async function check(viewers, name, run) {
     console.log(`PASS ${roles.join(', ')} / ${name}`);
     return evidence;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = error instanceof Error ? (error.stack ?? error.message) : String(error);
     for (const role of roles) report.checks.push({ role, name, result: 'fail', reason });
     console.error(`FAIL ${roles.join(', ')} / ${name}\n${reason}`);
   } finally {
