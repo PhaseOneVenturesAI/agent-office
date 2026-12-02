@@ -1,12 +1,7 @@
-import { studioHandlers } from '../../hq/studio-handlers.js';
-import { talkHandlers } from '../../hq/talk-handlers.js';
-import { hqHandlers } from '../../hq/handlers.js';
-import { hqView } from '../../hq/views.js';
-import { pitchHandlers, pitchView } from './pitch.js';
-import { draftsHandlers, draftsView } from './drafts.js';
 // Every message a browser can send, by type, and the features that keep something per person on a
 // floor. A new feature adds its handler file and a line here.
 import type { ClientMsg } from '../../../shared/protocol.js';
+import { designBookView } from '../../floor-designs.js';
 import { conversationHandlers, conversationHooks } from './conversations.js';
 import { handoffHandlers } from './handoffs.js';
 import { readinessHandlers } from './provider-readiness.js';
@@ -42,11 +37,6 @@ import type { FeatureHooks, HandlerMap, ViewPieces } from './types.js';
 
 /** Each domain's handlers put together, in alphabetical order. */
 export const handlers: HandlerMap<ClientMsg> = {
-  ...hqHandlers,
-  ...talkHandlers,
-  ...studioHandlers,
-  ...pitchHandlers,
-  ...draftsHandlers,
   ...conversationHandlers,
   ...handoffHandlers,
   ...readinessHandlers,
@@ -88,10 +78,8 @@ export const features: readonly FeatureHooks[] = [deliveryHooks, conversationHoo
 
 /** What someone arriving on a floor is sent (see office/views.ts): a piece from each feature, in the order it has always gone out. */
 export const views: ViewPieces = {
-  hq: hqView,
-  pitch: pitchView,
-  drafts: draftsView,
   project: projectView,
+  designBook: designBookView,
   workers: workersView,
   issues: issuesView,
   pulls: pullsView,

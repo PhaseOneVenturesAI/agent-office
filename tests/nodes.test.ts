@@ -1,7 +1,7 @@
 // Satellite nodes: invites, the hello that brings a machine online, heartbeats, and revokes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Nodes } from '../src/server/nodes.js';
@@ -210,4 +210,26 @@ test('detectProviders finds the CLIs a PATH offers', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('retired owner-only credentials stay inactive and survive writes to ordinary satellites', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'agent-office-retired-node-'));
+  const file = path.join(dir, 'nodes.json');
+  const initial = new Nodes(dir, () => {});
+  const active = initial.invite('Ordinary satellite');
+  const retired = initial.invite('Retired computer', 'private', 'owner');
+  initial.close();
+  const old = JSON.parse(readFileSync(file, 'utf8'));
+  const row = old.nodes.find((n: { id: string }) => n.id === retired.id);
+  row.ownerOnly = true;
+  writeFileSync(file, JSON.stringify(old));
+  const nodes = new Nodes(dir, () => {});
+  t.after(() => { nodes.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  assert.equal(nodes.known(active.token), true);
+  assert.equal(nodes.known(retired.token), false);
+  assert.deepEqual(nodes.state({ id: 'owner', admin: true }).nodes.map(n => n.id), [active.id]);
+  nodes.rename(active.id, 'Renamed satellite');
+  const current = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(current.nodes.find((n: { id: string }) => n.id === retired.id), row);
 });

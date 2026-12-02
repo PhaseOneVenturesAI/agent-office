@@ -2,8 +2,8 @@
 // The real Access verifier consumes a local public key. All other non-loopback fetches are blocked.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadConfig } from '../../src/server/config.ts';
-import { startServer } from '../../src/server/server.ts';
+import { loadConfig } from '../../dist/server/server/config.js';
+import { startServer } from '../../dist/server/server/server.js';
 
 const [dir, home, projects] = process.argv.slice(2);
 if (!process.send || !dir || home !== join(dir, 'home') || projects !== join(dir, 'projects')) throw Error('Start this child through the colleague staging harness');

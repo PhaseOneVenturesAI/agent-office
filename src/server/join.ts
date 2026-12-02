@@ -14,6 +14,8 @@ import { AGENT_PROVIDERS, type AgentProvider } from '../shared/providers.js';
 import type { NodeFrame } from './nodes.js';
 import { accessHeaders, ACCESS_HELP, officeOrigin, nodeSocket, handshakeFailure } from './join-access.js';
 
+export const REMOVED_LOCAL_CONNECTION = 'agent-office: this command was removed: Agent Office no longer connects to a local computer';
+
 const HELP = `agent-office join — make this computer a satellite of an office
 
 Usage:
@@ -100,9 +102,6 @@ export async function joinCommand(argv: string[]): Promise<number> {
   let url = '';
   let name: string | undefined;
   let cloudflareAccess = false;
-  if (argv.some(a => ['--cubbies', '--hq', '--owner-key', '--replace-owner-key', '--floor', '--project', '--lead-provider', '--lead-session', '--lead-profile', '--new-lead', '--lead-bridge'].includes(a.split('=')[0]))) {
-    console.error('removed: use `agent-office link <url>`'); return 2;
-  }
   let token = process.env.AGENT_OFFICE_NODE_TOKEN ?? '';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -118,6 +117,10 @@ export async function joinCommand(argv: string[]): Promise<number> {
       } else if (a === '--token') token = value();
       else if (a === '--name') name = value();
       else if (a === '--cloudflare-access') cloudflareAccess = true;
+      else if (a === '--cubbies' || a.startsWith('--cubbies=')) {
+        console.error(REMOVED_LOCAL_CONNECTION);
+        return 2;
+      }
       else if (a.startsWith('-')) throw new Error(`unknown option ${a}`);
       else if (url) throw new Error(`one office at a time: ${url} or ${a}?`);
       else url = a;
@@ -134,6 +137,7 @@ export async function joinCommand(argv: string[]): Promise<number> {
     console.error('agent-office join: a join token is needed (--token) — an admin mints one in the office, ☰ → 🛰️ Satellites → Invite a machine');
     return 2;
   }
+
   try { url = officeOrigin(url); } catch { console.error('Use an http(s) office origin without credentials, path, query or fragment'); return 2; }
   let access: Awaited<ReturnType<typeof accessHeaders>> | undefined;
   if (cloudflareAccess) {

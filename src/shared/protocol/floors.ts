@@ -1,4 +1,3 @@
-import type { DraftsState } from './drafts.js';
 // The building: its floors, going between them, and what each floor holds.
 
 import type { CabinetView } from '../cabinet.js';
@@ -11,6 +10,7 @@ import type { JukeboxState } from '../jukebox.js';
 import type { TvState } from '../tv.js';
 import type { WhiteboardView } from '../whiteboard.js';
 import type { AgentProvider } from './agents.js';
+import type { FloorDesign } from './design-book.js';
 import type { GhIssue, GhPull, GhState } from './github.js';
 import type { MeetingState } from './meetings.js';
 import type { PeerInfo } from './presence.js';
@@ -33,12 +33,9 @@ export interface ProjectInfo {
  * and queue. You go between them in the elevator.
  */
 export interface FloorInfo {
-  hq?: { ownerName: string; mine: boolean };
   id: string;
-  /** The floor's display name. */
+  /** The repository's name, or the folder's when it isn't on GitHub. */
   name: string;
-  /** The saved floor name, when a linked title overrides it. */
-  storedName?: string;
   /** owner/name on GitHub. */
   repo?: string;
   /** Its checkout on the office's machine. */
@@ -53,6 +50,7 @@ export interface FloorInfo {
   clone?: CloneProgress;
   /** The project the office was started in (`agent-office <dir>`): the office keeps its own data in its checkout. */
   local?: boolean;
+  isNew?: boolean;
   addedBy: string;
   addedAt: number;
   /**
@@ -66,10 +64,6 @@ export interface FloorInfo {
   people: number;
   /** How many rows its back office is built out (see WING), for the building's outside. */
   wing: number;
-  /** One of your draft floors: only ever in its owner's list. */
-  draft?: true;
-  /** Kicked off from a draft recently: the elevator shows a "New" badge. */
-  isNew?: true;
 }
 
 /** How far a new floor's clone has got, from git's progress. */
@@ -105,11 +99,9 @@ export interface RepoChoice {
 /** Everything that belongs to the floor you're on: sent when you walk in, and when you change floors. */
 
 export interface FloorView {
-  hq?: import('./hq.js').HQView;
-  pitch?: import('./pitch.js').PitchView;
-  drafts: DraftsState;
   /** The floor you're on; null while the building has none. */
   floor: string | null;
+  designBook?: FloorDesign;
   project: ProjectInfo | null;
   workers: WorkerInfo[];
   issues: GhState<GhIssue>;

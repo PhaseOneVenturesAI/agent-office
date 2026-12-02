@@ -1,11 +1,3 @@
-import type { StudioClientMsg, StudioServerMsg } from './protocol/studio.js';
-export * from './protocol/studio.js';
-import type { HQClientMsg, HQServerMsg } from './protocol/hq.js';
-export * from './protocol/hq.js';
-import type { PitchClientMsg, PitchServerMsg } from './protocol/pitch.js';
-export * from './protocol/pitch.js';
-import type { DraftsClientMsg, DraftsServerMsg } from './protocol/drafts.js';
-export * from './protocol/drafts.js';
 // Wire protocol between browser and server. Every WebSocket frame is one JSON object.
 //
 // Each part of the office keeps its state types and its messages in ./protocol/<domain>.ts; this
@@ -57,11 +49,7 @@ export * from './protocol/toys.js';
 export * from './protocol/usage.js';
 export * from './protocol/workers.js';
 
-export type ClientMsg = StudioClientMsg
-  | HQClientMsg
-  | PitchClientMsg
-  | DraftsClientMsg
-  | DeliveryClientMsg
+export type ClientMsg = DeliveryClientMsg
   | ConversationClientMsg
   | HandoffClientMsg
   | ProviderReadinessClientMsg
@@ -93,11 +81,7 @@ export type ClientMsg = StudioClientMsg
   | CarClientMsg
   | DogClientMsg;
 
-export type ServerMsg = StudioServerMsg
-  | HQServerMsg
-  | PitchServerMsg
-  | DraftsServerMsg
-  | DeliveryServerMsg
+export type ServerMsg = DeliveryServerMsg
   | ConversationServerMsg
   | HandoffServerMsg
   | ProviderReadinessServerMsg

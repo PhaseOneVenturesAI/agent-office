@@ -1,6 +1,3 @@
-import { linkRoutes } from '../../link/routes.js';
-import { pitchImageRoute } from './pitch-images.js';
-import { draftImageRoute } from './draft-images.js';
 // Every HTTP route the office answers, in the order they're tried: a new route goes where it has to
 // come in that order (see http/router.ts). The public ones are tried first, then the sign-in check,
 // then the rest; the last one answers every path left with the client bundle, or a 404.
@@ -15,7 +12,6 @@ import { serviceRoutes } from './services.js';
 import { projectContextRoute } from './project-context.js';
 
 export const routes: readonly Route[] = [
-  ...linkRoutes,
   // Anyone.
   authRoutes.login,
   authRoutes.loginOptions,
@@ -34,8 +30,6 @@ export const routes: readonly Route[] = [
   // Signed in.
   authRoutes.whoami,
   agentRoutes.models,
-  pitchImageRoute,
-  draftImageRoute,
   fileRoutes.image,
   fileRoutes.whiteboardFile,
   fileRoutes.termDrop,

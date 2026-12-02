@@ -1,6 +1,3 @@
-import { installStudio } from './features/hq/studio';
-import { installHQ } from './features/hq';
-import { installPitch } from './features/pitch';
 import './style.css';
 import { Net } from './net';
 import { DesktopNotifier } from './notify';
@@ -45,10 +42,10 @@ import { installClimbing } from './features/climbing';
 import { installCoffee } from './features/coffee';
 import { installDictation } from './features/dictation';
 import { installDog } from './features/dog';
-import { installDrafts } from './features/drafts';
 import { installEmotes } from './features/emotes';
 import { installGolf } from './features/golf';
 import { installGong } from './features/gong';
+import { installDesignBook } from './features/design-book';
 import { installGallery, installHanging } from './features/hanging';
 import { installHerald } from './features/herald';
 import { installHud } from './features/hud';
@@ -177,11 +174,7 @@ parts.cards = installCarrying(ctx, {
 });
 parts.seating = installSeating(ctx, { shares: () => parts.talk.currentShares(), watchShare: () => parts.talk.watchShare(), arcade: parts.arcade, showBar: parts.bar.showBar, usable: () => parts.pointer.usable() });
 installGong(ctx, { burstOver: parts.views.burstOver, workerViews: parts.views.workerViews, court: () => parts.worlds.court(), idleAgents: () => parts.worlds.idleAgents() });
-installPitch(ctx, { setMeetingNotice: parts.boards.setMeetingNotice, lights: () => [parts.stage.hemi, parts.stage.ambient, parts.stage.sun] });
-installDrafts(ctx, { lights: () => [parts.stage.hemi, parts.stage.ambient, parts.stage.sun], idleAgents: () => parts.worlds.idleAgents(), aimed: () => parts.pointer.target() });
-installHQ(ctx, { idleAgents: () => parts.worlds.idleAgents() });
-
-installStudio(ctx, id => parts.travel.ride(id));
+installDesignBook(ctx);
 
 parts.hintbar = installHintBar(ctx, core, parts);
 parts.emotes = installEmotes(ctx);

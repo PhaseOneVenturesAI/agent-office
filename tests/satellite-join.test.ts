@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { once } from 'node:events';
-import { spawnSync } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import { joinCommand } from '../src/server/join.js';
 
@@ -17,10 +17,11 @@ test('default join emits only its ordinary presence hello', { timeout: 5000 }, a
   } finally { ws.close(); await new Promise<void>((r) => server.close(() => r())); }
 });
 
-test('retired join flags fail clearly before local reads or network access', () => {
-  for (const args of [['join', '--cubbies'], ['join', '--lead-bridge'], ['join', '--hq'], ['join', '--owner-key', 'ignored']]) {
-    const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server/cli.ts', ...args], { encoding: 'utf8' });
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /removed: use `agent-office link <url>`/);
+test('removed local connection commands exit with a clear migration message', () => {
+  for (const args of [['link', 'https://office.example'], ['join', '--cubbies'], ['join', 'https://office.example', '--cubbies=true']]) {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server/cli.ts', ...args], { encoding: 'utf8', timeout: 5000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.equal(result.stderr.trim(), 'agent-office: this command was removed: Agent Office no longer connects to a local computer');
   }
 });

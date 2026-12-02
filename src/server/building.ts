@@ -1,6 +1,5 @@
-import { legacyDrafts } from './drafts/legacy.js';
 import { spawn } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { FLOOR_PALETTES, MAX_FLOORS, normalizeRepo, sameRepo } from '../shared/floors.js';
@@ -20,8 +19,6 @@ export interface FloorDef {
   palette: number;
   addedBy: string;
   addedAt: number;
-  /** Private project before kickoff; ownership lives in drafts.json. */
-  draft?: boolean;
 }
 
 /** A projects folder picked in ⚙️ Settings (or with --projects), as projects-folder.json keeps it. */
@@ -78,6 +75,7 @@ const MAX_REPOS = 1000;
  */
 export class Building {
   private defs: FloorDef[] = [];
+  private retiredFloors = new Map<string, { dir: string } & Record<string, unknown>>();
   private file: string;
   private pickedFile: string;
   private picked?: PickedDir;
@@ -110,7 +108,6 @@ export class Building {
     this.pickedFile = path.join(dataDir, 'projects-folder.json');
     this.localFile = path.join(dataDir, 'local-floor.json');
     this.load();
-    legacyDrafts(dataDir, this.defs);
     this.loadPicked();
     this.loadLocalOff();
   }
@@ -138,7 +135,7 @@ export class Building {
       if (why) return why;
       // Cloning into a project would nest checkouts inside its git tree.
       const inside = this.defs.find((d) => within(dir, path.resolve(d.dir)));
-      if (inside) return inside.draft ? 'Pick a folder outside every project checkout' : `${tildify(dir)} is inside ${inside.name}'s checkout — pick a folder outside every project`;
+      if (inside) return `${tildify(dir)} is inside ${inside.name}'s checkout — pick a folder outside every project`;
     }
     this.picked = dir === this.defaultProjectsDir ? undefined : { dir, by, at: Date.now() };
     try {
@@ -240,6 +237,7 @@ export class Building {
    */
   ensureLocal(dir: string, by: string): FloorDef | undefined {
     const abs = path.resolve(dir);
+    if ([...this.retiredFloors.values()].some((floor) => path.resolve(floor.dir) === abs)) return undefined;
     const known = this.defs.find((d) => path.resolve(d.dir) === abs);
     this.local = { dir: abs, repo: known?.repo ?? originRepo(abs) };
     if (known) {
@@ -253,31 +251,6 @@ export class Building {
     this.defs.unshift(def);
     this.localId = def.id;
     this.save();
-    return def;
-  }
-
-  /** Register an already initialized local checkout without cloning or replacing the office's home. */
-  addLocal(input: Omit<FloorDef, 'palette'>): FloorDef {
-    if (this.defs.length + this.cloning.size >= MAX_FLOORS) throw Error(`The building is full (${MAX_FLOORS} floors)`);
-    if ([...this.defs, ...this.pending()].some(d => d.id === input.id || path.resolve(d.dir) === path.resolve(input.dir))) throw Error('That floor already exists');
-    const def = { ...this.newDef(input.name, undefined, input.dir, input.addedBy), ...input };
-    // Persist before exposing it; a failed write must not acknowledge a new private floor.
-    writeFileSync(this.file + '.tmp', JSON.stringify([...this.defs, def], null, 2), { mode: 0o600 });
-    renameSync(this.file + '.tmp', this.file);
-    this.defs.push(def);
-    return def;
-  }
-
-  /** Save the public floor before changing the live definition shared by its services. */
-  launchDraft(id: string, repo?: string): FloorDef {
-    const def = this.defs.find(d => d.id === id);
-    if (!def?.draft) throw Error('No such draft floor');
-    const next = { ...def, repo };
-    delete next.draft;
-    writeFileSync(this.file + '.tmp', JSON.stringify(this.defs.map(d => d === def ? next : d), null, 2), { mode: 0o600 });
-    renameSync(this.file + '.tmp', this.file);
-    delete def.draft;
-    def.repo = repo;
     return def;
   }
 
@@ -417,7 +390,7 @@ export class Building {
   }
 
   private newDef(name: string, repo: string | undefined, dir: string, by: string): FloorDef {
-    const taken = new Set([...this.defs, ...this.pending()].map((d) => d.id));
+    const taken = new Set([...this.retiredFloors.keys(), ...this.defs.map((d) => d.id), ...this.pending().map((d) => d.id)]);
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'floor';
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
@@ -438,14 +411,20 @@ export class Building {
   private load() {
     if (!existsSync(this.file)) return;
     try {
-      const saved = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<FloorDef>[];
+      const saved = JSON.parse(readFileSync(this.file, 'utf8')) as (Partial<FloorDef> & Record<string, unknown>)[];
       const ids = new Set<string>();
       for (const s of Array.isArray(saved) ? saved : []) {
-        if (typeof s.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(s.id) || ids.has(s.id) || typeof s.dir !== 'string' || !path.isAbsolute(s.dir)) continue;
+        if (!s || typeof s.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(s.id) || ids.has(s.id) || typeof s.dir !== 'string' || !path.isAbsolute(s.dir)) continue;
         ids.add(s.id);
+        // Preserve private, retired floor records on disk without ever opening their checkouts.
+        const privateHQ = /^hq(?:-[0-9]+)?$/.test(s.id) && !normalizeRepo(s.repo) &&
+          path.basename(s.dir) === s.id && path.basename(path.dirname(s.dir)) === 'hq';
+        if (s.draft === true || privateHQ) {
+          this.retiredFloors.set(s.id, { ...s, dir: s.dir });
+          continue;
+        }
         this.defs.push({
           id: s.id,
-          ...(s.draft === true ? { draft: true } : {}),
           name: typeof s.name === 'string' && s.name ? s.name.slice(0, 100) : path.basename(s.dir),
           repo: normalizeRepo(s.repo),
           dir: s.dir,
@@ -493,7 +472,7 @@ export class Building {
 
   private save() {
     try {
-      writeFileSync(this.file, JSON.stringify(this.defs, null, 2), { mode: 0o600 });
+      writeFileSync(this.file, JSON.stringify([...this.defs, ...this.retiredFloors.values()], null, 2), { mode: 0o600 });
     } catch (err) {
       console.error(`agent-office: couldn't save the floors: ${(err as Error).message}`);
     }

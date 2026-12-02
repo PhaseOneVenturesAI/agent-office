@@ -429,12 +429,9 @@ export class Holiday {
     // past the west wall on the bottom floor's landing.
     const all = pumpkinSpots();
     const down = (s: Spot) => s[1] < 0 || s[0] < FLOOR.minX;
-    const lawn = new THREE.Group();
-    const west = (s: Spot) => s[0] < -22 && s[2] < 7;
     for (const [spots, into] of [
       [all.filter((s) => !down(s)), this.halloween],
-      [all.filter(s => down(s) && !west(s)), this.street.halloween],
-      [all.filter(west), lawn],
+      [all.filter(down), this.street.halloween],
     ] as const) {
       into.add(mesh(scatter(pumpkinGeometry(), spots), this.pumpkin));
       into.add(mesh(scatter(stem, spots), toon('#5b6e2a')));
@@ -451,7 +448,6 @@ export class Holiday {
       this.pumpkinGlow.push(...glows);
     }
 
-    this.street.halloween.add(lawn);
     const graves = new THREE.Group();
     const rip: THREE.Mesh[] = [];
     for (const [x, z, kind] of GRAVES) {
@@ -468,9 +464,7 @@ export class Holiday {
         rip.push(label);
       }
     }
-    const graveyard = new THREE.Group();
-    graveyard.add(mergeByMaterial(graves), ...rip);
-    this.street.halloween.add(graveyard);
+    this.street.halloween.add(mergeByMaterial(graves), ...rip);
 
     const web = webTexture();
     for (const [x, z] of [
@@ -568,9 +562,8 @@ export class Holiday {
       const s = snowman();
       s.position.set(x, G, z);
       s.rotation.y = rotY;
-      const collider = { minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55, bottom: G, top: G + 2.5 };
-      this.colliders.christmas.push(collider);
       men.add(s);
+      this.colliders.christmas.push({ minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55, bottom: G, top: G + 2.5 });
     }
     this.street.christmas.add(mergeByMaterial(men));
     // Every collider here is down on the street.

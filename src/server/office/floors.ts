@@ -1,5 +1,3 @@
-import { floorTitle } from '../hq/floor-titles.js';
-import { hqFloorEmit } from '../hq/gong.js';
 import { canViewTerminal } from '../worker-ownership.js';
 import { existsSync } from 'node:fs';
 import { WebSocket } from 'ws';
@@ -9,54 +7,48 @@ import { ROOF } from '../../shared/rooftop.js';
 import type { FloorInfo, ServerMsg } from '../../shared/protocol.js';
 import type { Ctx, FloorHelpers, FloorsOpen } from './context.js';
 import { SLOW_CLIENT_BYTES, type Client } from './client.js';
-import { NEW_BADGE_MS } from '../../shared/protocol/drafts.js';
 
 /** Finding floors, the elevator's list of them, and taking one off the building. */
 export function floorHelpers(ctx: Ctx): FloorHelpers {
-  const floorVisible = (id: string, c: Pick<Client, 'accountId'>): boolean => {
-    const def = ctx.floors.get(id)?.def ?? ctx.building.list().find(d => d.id === id);
-    return (ctx.hq?.visible(id, c.accountId) ?? true) && (!def?.draft || !!ctx.hq?.studio?.owns(id, c.accountId) || !!ctx.drafts?.owns(id, c.accountId));
-  };
-  const floorOf = (c: Client): Floor | undefined => (c.peer.floor && floorVisible(c.peer.floor, c) ? ctx.floors.get(c.peer.floor) : undefined);
+  const floorOf = (c: Client): Floor | undefined => (c.peer.floor ? ctx.floors.get(c.peer.floor) : undefined);
   /** The floor a worker sits on. Worker ids are unique across the building. */
   const workerFloor = (workerId: string): Floor | undefined => {
     for (const f of ctx.floors.values()) if (f.workers.get(workerId)) return f;
     return undefined;
   };
-  const floorLabel = (def: FloorDef) => {
-    const name = floorTitle(ctx, def);
-    return { name, ...(name !== def.name ? { storedName: def.name } : {}) };
-  };
   let badgeTimer: NodeJS.Timeout | undefined;
-  const floorInfos = (c: Pick<Client, 'accountId'> = {}): FloorInfo[] => {
-    if (!badgeTimer && ctx.drafts) {
-      const expiry = Math.min(...[...ctx.floors.keys()].filter(id => ctx.drafts.isNew(id))
-        .map(id => ctx.drafts.records.rows.get(id)!.kickedOffAt! + NEW_BADGE_MS));
-      if (Number.isFinite(expiry)) badgeTimer = setTimeout(() => { badgeTimer = undefined; floorsChanged(); }, Math.max(1, expiry - Date.now()));
-      badgeTimer?.unref();
+  const floorInfos = (): FloorInfo[] => {
+    const now = Date.now();
+    let expiry = Infinity;
+    const open = [...ctx.floors.values()].map((f) => {
+      const until = ctx.floorDesigns.newUntil(f.id);
+      if (until > now) expiry = Math.min(expiry, until);
+      return { ...f.info(), ...(until > now ? { isNew: true } : {}), ...(ctx.building.isLocal(f.id) ? { local: true } : {}) };
+    });
+    if (!badgeTimer && Number.isFinite(expiry)) {
+      badgeTimer = setTimeout(() => { badgeTimer = undefined; floorsChanged(); }, Math.min(expiry - now, 0x7fffffff));
+      badgeTimer.unref();
     }
     return [
-      ...[...ctx.floors.values()].map((f) => ({ ...f.info(), ...floorLabel(f.def), ...ctx.hq?.info(f.id, c.accountId), ...(f.def.draft ? { draft: true as const } : {}), ...((ctx.drafts?.isNew(f.id) || ctx.hq?.studio?.isNew(f.id)) ? { isNew: true as const } : {}), ...(ctx.building.isLocal(f.id) ? { local: true } : {}) })),
-      ...ctx.building.pending().map((d) => ({ id: d.id, ...floorLabel(d), repo: d.repo, dir: d.dir, palette: d.palette, addedBy: d.addedBy, addedAt: d.addedAt, cloning: true, clone: ctx.building.cloneProgress(d.id), workers: 0, busy: 0, waiting: 0, people: 0, wing: 0 })),
-    ].filter(f => floorVisible(f.id, c));
+      ...open,
+      ...ctx.building.pending().map((d) => ({ id: d.id, name: d.name, repo: d.repo, dir: d.dir, palette: d.palette, addedBy: d.addedBy, addedAt: d.addedAt, cloning: true, clone: ctx.building.cloneProgress(d.id), workers: 0, busy: 0, waiting: 0, people: 0, wing: 0 })),
+    ];
   };
   // The elevator's counts change with every worker update; tell everyone at most a few times a second.
-  const floorsSent = new WeakMap<Client, string>();
+  let floorsSent = '';
   let floorsTimer: NodeJS.Timeout | undefined;
   const floorsChanged = () => {
     floorsTimer ??= setTimeout(() => {
       floorsTimer = undefined;
-      for (const c of ctx.clients.values()) {
-        const list = floorInfos(c), json = JSON.stringify(list);
-        if (json === floorsSent.get(c)) continue;
-        floorsSent.set(c, json);
-        ctx.sendTo(c, { t: 'floors', floors: list });
-      }
+      const list = floorInfos();
+      const json = JSON.stringify(list);
+      if (json === floorsSent) return;
+      floorsSent = json;
+      ctx.broadcast({ t: 'floors', floors: list });
     }, 250);
   };
   /** Where someone arriving goes: the floor they asked for, else the first one there is. */
-  const arrivalFloor = (wanted: string | null, c: Pick<Client, 'accountId'> = {}): Floor | undefined =>
-    (wanted && floorVisible(wanted, c) && ctx.floors.get(wanted)) || [...ctx.floors.values()].find(f => floorVisible(f.id, c));
+  const arrivalFloor = (wanted: string | null): Floor | undefined => (wanted && ctx.floors.get(wanted)) || ctx.floors.values().next().value;
 
   const closing = new Map<Floor, Promise<string | undefined>>();
   /**
@@ -65,21 +57,20 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
    */
   const removeFloor = async (floor: Floor, who: string): Promise<string | undefined> => {
     try { await floor.shutdown(); }
-    catch (error) { return `Kept ${floorTitle(ctx, floor.def)}: its workers did not stop (${String(error)})`; }
+    catch (error) { return `Kept ${floor.def.name}: its workers did not stop (${String(error)})`; }
     const removed = ctx.building.remove(floor.id, who);
     if (typeof removed === 'string') return removed;
-    const name = floorTitle(ctx, floor.def);
+    const name = floor.def.name;
+    const next = [...ctx.floors.values()].find((f) => f !== floor);
     // The list without it first, so nobody arrives somewhere (the lobby's panel) that still shows it.
+    const list = floorInfos().filter((f) => f.id !== floor.id);
+    floorsSent = JSON.stringify(list);
+    ctx.broadcast({ t: 'floors', floors: list });
     for (const c of ctx.clients.values()) {
-      const list = floorInfos(c).filter(f => f.id !== floor.id);
-      floorsSent.set(c, JSON.stringify(list));
-      ctx.sendTo(c, { t: 'floors', floors: list });
-      if (!floorVisible(floor.id, c)) continue;
-      const next = [...ctx.floors.values()].find(f => f !== floor && floorVisible(f.id, c));
       if (c.peer.floor === floor.id || (!next && c.peer.floor === ROOF)) {
         if (next) ctx.goToFloor(c, next);
         else ctx.toLobby(c);
-        ctx.sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${floorTitle(ctx, next.def)}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
+        ctx.sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${next.def.name}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
       } else ctx.sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
     }
     ctx.floors.delete(floor.id);
@@ -97,7 +88,8 @@ export function floorHelpers(ctx: Ctx): FloorHelpers {
     return task;
   };
 
-  return { floorVisible, floorOf, workerFloor, floorInfos, floorsChanged, cancelFloorsChanged: () => { clearTimeout(floorsTimer); clearTimeout(badgeTimer); }, arrivalFloor, closeFloor };
+  const cancelFloorsChanged = () => { clearTimeout(floorsTimer); clearTimeout(badgeTimer); };
+  return { floorOf, workerFloor, floorInfos, floorsChanged, cancelFloorsChanged, arrivalFloor, closeFloor };
 }
 
 /**
@@ -114,7 +106,7 @@ export async function openFloors(ctx: Ctx, hookPort: number): Promise<FloorsOpen
     ledger: ctx.ledger,
     capacity: ctx.machine,
     prompts: ctx.prompts,
-    emit: hqFloorEmit(ctx),
+    emit: ctx.toFloor,
     toast: ctx.toastFloor,
     termData: (workerId, data, viewers) => {
       const json = JSON.stringify({ t: 'term.data', workerId, data } satisfies ServerMsg);
@@ -160,8 +152,6 @@ export async function openFloors(ctx: Ctx, hookPort: number): Promise<FloorsOpen
   /** Whether a worker on `from` works in `on`'s project too (see WorkerInfo.repos). */
   const worksIn = (from: Floor, on: Floor) => from.workers.list().some((w) => w.repos?.some((r) => r.floor === on.id));
   const openFloor = (def: FloorDef): Floor | undefined => {
-    if (ctx.hq?.is(def.id) && !ctx.hq.enabled) return undefined;
-    if (def.draft && !ctx.drafts.enabled && !ctx.hq?.studio?.is(def.id)) return undefined;
     if (!existsSync(def.dir)) {
       console.error(`agent-office: the ${def.name} floor's checkout is gone (${def.dir}) — it stays closed until it's back`);
       return undefined;
@@ -188,7 +178,7 @@ export async function openFloors(ctx: Ctx, hookPort: number): Promise<FloorsOpen
     }
     if (!openFloor(r)) return;
     console.log(`  the ${r.name} floor's clone finished (${r.dir})`);
-    ctx.toastAll(`🛗 New floor: ${floorTitle(ctx, r)}, added by ${r.addedBy}`);
+    ctx.toastAll(`🛗 New floor: ${r.name}, added by ${r.addedBy}`);
   });
   // Workers still running from the last office are back at their desks before anyone walks in.
   await Promise.all([...floors.values()].map((f) => f.ready));

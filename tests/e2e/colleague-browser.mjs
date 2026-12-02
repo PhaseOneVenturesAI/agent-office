@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { FLOOR, MACHINE_MONITOR, TV } from '../../src/shared/layout.ts';
-import { accounts, blankPiece, draftName, helperTitle, issueTitle, needsText, owner, pullTitle, repositories, stampedPiece, workerTask } from './colleague-fixtures.mjs';
+import { accounts, issueTitle, pullTitle, repositories, workerTask } from './colleague-fixtures.mjs';
 
 const desktop = { width: 1280, height: 800 };
 const mobile = { width: 400, height: 844 };
@@ -76,7 +76,7 @@ export async function colleague(browser, url, sandbox, account, { lite = false }
       await page.waitForFunction(() => window.__office.player.enabled);
     }
     const me = (await (await context.request.get('/api/whoami')).json()).me;
-    assert.deepEqual(me, { admin: false, account: { id: account.id, name: account.name, role: account.role } });
+    assert.deepEqual(me, { admin: account.role === 'admin', account: { id: account.id, name: account.name, role: account.role } });
     const welcome = received.find(f => f.t === 'welcome');
     assert.ok(welcome, 'authenticated socket welcome');
     assert.deepEqual(welcome.me, me);
@@ -109,13 +109,13 @@ export async function menu(page, name) {
   await (await openMenu(page)).getByRole('menuitem', { name }).click();
 }
 
-async function close(page, dialog, key = false) {
-  const button = dialog.getByRole('button', { name: 'Close', exact: true });
+export async function close(page, dialog, key = false) {
+  const button = dialog.locator('button.close');
   assert.equal(await button.count(), 1);
   if (key) await page.keyboard.press('Escape');
   else await button.click();
   await dialog.waitFor({ state: 'hidden' });
-  if (!(await page.getByRole('dialog').count())) await page.waitForFunction(() => !window.__office || window.__office.player.hasMouse);
+  if (!(await page.getByRole('dialog').count())) await page.waitForFunction(() => !window.__office?.player.canLock || window.__office.player.hasMouse);
 }
 
 export async function elevator(page) {
@@ -135,13 +135,12 @@ export async function ride(page, id, title, dialog) {
 export async function floorChecks({ account, page }, shot) {
   const panel = await elevator(page);
   const names = await panel.locator('.floor-btn .floor-name').evaluateAll(elements => elements.map(el => el.firstChild.textContent));
-  const expected = repositories.map(repo => repo.title);
-  if (account.manager) expected.push('HQ');
+  const expected = repositories.map(repo => repo.name);
   assert.deepEqual(names.sort(), [...expected, 'Garage', 'Rooftop bar'].sort());
   assert.equal(await panel.getByRole('button', { name: /New project|Open floor|Link your Mac|Cubby/i }).count(), 0);
   await shot(`${account.key}-elevator-1280`, page);
-  await ride(page, 'letsbekind', "Let's Be Kind", panel);
-  await ride(page, 'plimbo', 'Plimbo');
+  await ride(page, 'letsbekind', 'letsbekind', panel);
+  await ride(page, 'plimbo', 'plimbo');
   assert.deepEqual((await page.evaluate(() => window.__office.store.floors.map(f => f.name))).sort(), expected.sort());
   return { floorNames: expected };
 }
@@ -169,7 +168,7 @@ export async function westWall({ page, account }, shot) {
   const geometry = await page.evaluate(() => {
     const { office, scene } = window.__office;
     const named = [];
-    scene.traverse(object => { if (/cubby/i.test(object.name)) named.push(object.name); });
+    scene.traverse(object => { if (/cubby|pitch-room|studio/i.test(object.name)) named.push(object.name); });
     return { named, interactables: office.interactables.map(it => `${it.kind} ${it.label ?? ''}`) };
   });
   assert.deepEqual(geometry.named, []);
@@ -215,7 +214,7 @@ async function waitForVoice(page, description, predicate, argument, timeout = ch
   }
 }
 
-export async function voiceBetween(a, b) {
+export async function voiceBetween(a, b, onConnected) {
   const ids = [a, b].map(c => c.received.find(f => f.t === 'welcome').you);
   const pair = [[a.page, ids[1]], [b.page, ids[0]]];
   const receiveAudio = (page, id, description) => waitForVoice(page, description, async other => {
@@ -230,6 +229,7 @@ export async function voiceBetween(a, b) {
     await page.keyboard.press('KeyM');
   }
   for (const [page, id] of pair) await receiveAudio(page, id, 'Receive audio from the other browser');
+  await onConnected?.();
   for (const [page] of pair) { await lock(page); await page.keyboard.press('KeyM'); }
   await lock(a.page);
   const remoteMuted = (muted) => waitForVoice(b.page, `See the manager’s microphone ${muted ? 'muted' : 'active'}`,
@@ -253,12 +253,12 @@ export async function voiceBetween(a, b) {
   let crossFloorConnection = false;
   const floorRoundTrips = 2;
   for (let trip = 1; trip <= floorRoundTrips; trip++) {
-    await ride(a.page, 'hq', 'HQ');
+    await ride(a.page, 'letsbekind', 'letsbekind');
     await volume(0);
     await waitForVoice(b.page, 'See the manager leave the shared floor', id => window.__office.store.peers.get(id)?.floor !== 'plimbo', ids[0]);
     const oldConnections = await Promise.all(pair.map(([page, id]) => page.evaluate(other => window.__voice.conns.has(other), id)));
     crossFloorConnection ||= oldConnections.some(Boolean);
-    await ride(a.page, 'plimbo', 'Plimbo');
+    await ride(a.page, 'plimbo', 'plimbo');
     for (const [page, id] of pair) await receiveAudio(page, id, `Receive audio again after floor round trip ${trip}`);
   }
   for (const [page] of pair) {
@@ -295,7 +295,7 @@ export async function boardsAndWorker({ page, account }, shot) {
   await page.locator('#workers').getByText('Stencil', { exact: false }).waitFor();
   const workers = await page.evaluate(() => [...window.__office.store.workers.values()].map(w => ({ name: w.name, title: w.task?.name, ownerName: w.ownerName })));
   assert.deepEqual(workers.find(w => w.name === 'Stencil'), { name: 'Stencil', title: workerTask, ownerName: 'Manager Fern' });
-  assert.equal(workers.some(w => w.name === 'Private fixture worker'), account.key === 'manager-name');
+  assert.equal(workers.some(w => w.name === 'Private fixture worker'), account.key === 'manager-name' || account.role === 'admin');
   const z = -10.6 + accounts.indexOf(account) * 2;
   await stand(page, -14, z, -10.5, z + 4.1, -0.05);
   await shot(`${account.key}-1280`, page);
@@ -310,10 +310,10 @@ export async function boardsAndWorker({ page, account }, shot) {
     await close(page, card, name === 'Issues');
     if (await board.isVisible()) await close(page, board);
   }
-  return { boards: [issueTitle, pullTitle], sharedWorker: 'Stencil', privateWorkerVisible: account.key === 'manager-name' };
+  return { boards: [issueTitle, pullTitle], sharedWorker: 'Stencil', privateWorkerVisible: account.key === 'manager-name' || account.role === 'admin' };
 }
 
-export async function queueAdd({ page, account }, shot) {
+export async function queueAdd({ page, account }, shot, { expand = true } = {}) {
   await menu(page, /^.*Task queue/);
   const dialog = page.getByRole('dialog', { name: 'Task queue', exact: true });
   const title = `Fixture task from ${account.name}`;
@@ -321,8 +321,13 @@ export async function queueAdd({ page, account }, shot) {
   await dialog.getByRole('textbox', { name: 'New task' }).fill(prompt);
   await dialog.getByRole('button', { name: 'Add to queue' }).click();
   const row = dialog.locator('li.queued').filter({ has: page.getByText(title, { exact: true }) });
-  await row.locator('summary').click();
-  assert.equal(await row.locator('.queue-prompt').innerText(), prompt);
+  await row.waitFor();
+  if (expand) {
+    await row.locator('summary').click();
+    const detail = row.locator('.queue-prompt');
+    await detail.waitFor();
+    assert.equal(await detail.innerText(), prompt);
+  }
   await shot(`${account.key}-queue-1280`, page);
   await close(page, dialog);
   const task = await page.evaluate(name => window.__office.store.queue.tasks.find(t => t.title === name), title);
@@ -340,96 +345,108 @@ export async function queueRemove({ page }, task) {
   await close(page, dialog, true);
 }
 
-export async function desktopPitch({ page, account }, shot) {
-  if (!account.manager) {
-    const state = await page.evaluate(() => ({ pitch: window.__office.store.pitch, roomVisible: window.__office.scene.getObjectByName('pitch-room')?.visible }));
-    assert.deepEqual(state, { pitch: undefined, roomVisible: false });
-    return { ordinaryFloorPitch: 'hidden' };
-  }
-  await ride(page, 'hq', 'HQ');
-  await page.waitForFunction(() => window.__office.store.pitch?.readOnly && window.__office.store.hq?.projects.length === 5);
-  const state = await page.evaluate(() => ({ hq: window.__office.store.hq, view: window.__office.store.pitch }));
-  assert.equal(state.hq.ownerName, owner.name);
-  assert.equal(state.hq.ownerColor, owner.color);
-  assert.equal(state.hq.mine, false);
-  assert.equal(state.hq.projects[0].needs.open, 1);
-  assert.ok(state.hq.projects[0].workers.some(w => w.title === helperTitle));
-  assert.doesNotMatch(JSON.stringify(state.hq), new RegExp(`${needsText}|${draftName}`));
-  await lock(page);
-  await stand(page, 10.25, 10.8, 10.15, 12.4, -0.08);
-  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('Launch deck'));
-  await page.keyboard.press('KeyE');
-  const review = page.getByRole('dialog', { name: 'Pitch review' });
-  await review.getByText('Approved — Fixture owner approved', { exact: true }).waitFor();
-  await review.getByRole('img', { name: stampedPiece }).waitFor();
-  await page.waitForFunction(() => Array.from(document.querySelectorAll('.pitch-review img')).some(img => img.naturalWidth > 0));
-  assert.equal(await review.getByRole('button', { name: /Approve|Change|Drop/ }).count(), 0);
-  await shot(`${account.key}-pitch-1280`, page);
-  await close(page, review, true);
-  return { readOnly: true, savedVerdict: 'Approved', hqOwnerColor: state.hq.ownerColor, helpers: state.hq.projects[0].workers.map(w => w.title) };
-}
+const retiredLabel = /\bHQ\b|Studio|Open floor|New project|Add your project|Link your Mac|Pitch room|Cubbies|Linked leads/i;
 
-export async function hqShortcuts({ page }) {
+export async function hostedMenu({ page }) {
   const panel = await openMenu(page);
-  try {
-    assert.equal(await panel.getByRole('menuitem', { name: /Issues|Pull requests|Task queue|Meeting room/ }).count(), 0);
-    assert.equal(await page.locator('#workers .empty').textContent(), 'No workers here.');
-  } finally {
-    await page.keyboard.press('Escape');
-    await panel.waitFor({ state: 'hidden' });
-  }
+  const names = await panel.locator('[role^=menuitem]').allTextContents();
+  assert.ok(names.length > 5);
+  assert.doesNotMatch(names.join('\n'), retiredLabel);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.waitFor();
+  assert.doesNotMatch((await palette.getByRole('option').allTextContents()).join('\n'), retiredLabel);
+  await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => window.__office.player.hasMouse);
+  return { menuItems: names.length };
 }
 
-export async function phoneChecks(client, shot, check) {
+export async function phoneChecks(client, shot) {
   const { page, account } = client;
   const floor = page.getByRole('combobox', { name: 'Floor', exact: true });
-  await check('400px layout, floors and queue', async () => {
-    const names = await floor.locator('option').allTextContents();
-    for (const repo of repositories) assert.ok(names.some(name => name.includes(repo.title)), repo.title);
-    assert.equal(names.some(name => /\bHQ\b/.test(name)), account.manager);
-    assert.equal(names.some(name => name.includes(draftName)), false);
-    assert.equal(await page.locator('text=New project').count(), 0);
-    await page.locator('#btn-queue').click();
-    await page.getByRole('dialog', { name: 'Task queue', exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => innerWidth === 400 && document.documentElement.scrollWidth <= innerWidth), true);
-    await close(page, page.getByRole('dialog', { name: 'Task queue', exact: true }));
-    if (!account.manager) await shot(`${account.key}-400`, page);
-    return { width: 400, floorOptions: names };
-  });
-  if (!account.manager) {
-    return check('Phone private pitch stays hidden', async () => {
-      assert.equal(await page.locator('.pitch-list:visible, .pitch-flow h2').count(), 0);
-      assert.equal(await page.locator('#btn-hq:visible').count(), 0);
-    });
+  const names = await floor.locator('option').allTextContents();
+  for (const repo of repositories) assert.ok(names.some(name => name.includes(repo.name)), repo.name);
+  assert.doesNotMatch(await page.locator('body').innerText(), retiredLabel);
+  await floor.selectOption('letsbekind');
+  await page.waitForFunction(() => window.__lite.store.floor === 'letsbekind');
+  await floor.selectOption('plimbo');
+  await page.waitForFunction(() => window.__lite.store.floor === 'plimbo');
+  await page.locator('#btn-queue').click();
+  const queue = page.getByRole('dialog', { name: 'Task queue', exact: true });
+  await queue.waitFor();
+  assert.equal(await page.evaluate(() => innerWidth === 400 && document.documentElement.scrollWidth <= innerWidth), true);
+  await shot(`${account.key}-queue-400`, page);
+  await close(page, queue);
+  await page.waitForFunction(() => !document.querySelector('#toasts .toast'));
+  await shot(`${account.key}-400`, page);
+  return { width: 400, floorOptions: names };
+}
+
+export async function hireAndTerminal({ account, page, received }, shot, { lite = false } = {}) {
+  const previous = await page.evaluate(() => [...(window.__office ?? window.__lite).store.workers.keys()]);
+  if (lite) {
+    await page.locator('#btn-new').click();
+    const prompt = page.getByRole('dialog', { name: /New task/ });
+    await prompt.locator('textarea').first().fill('Check the hosted phone terminal');
+    await prompt.getByRole('button', { name: 'Hire & start', exact: true }).click();
+  } else {
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('combobox').fill('Hire a worker');
+    await palette.getByRole('option', { name: /Hire a worker/ }).click();
+    const prompt = page.getByRole('dialog', { name: /Hire a worker/ });
+    await prompt.getByRole('button', { name: 'Hire & start' }).click();
   }
-  await check('Phone read-only pitch, costs and verdict controls', async () => {
-    await floor.selectOption('hq');
-    await page.locator('.pitch-flow').getByText(/Asked in T3/).waitFor();
-    assert.equal(await page.locator('.pitch-flow').getByRole('button', { name: 'OK', exact: true }).isDisabled(), true);
-    assert.equal(await page.locator('.pitch-flow').getByRole('button', { name: 'Decline', exact: true }).isDisabled(), true);
-    const review = page.locator('.pitch-list li').filter({ hasText: stampedPiece });
-    await review.getByText('Approved — Fixture owner approved', { exact: true }).waitFor();
-    await review.getByRole('button', { name: 'Open / large view' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Pitch review', exact: true });
-    await dialog.getByText('Approved — Fixture owner approved', { exact: true }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: /Approve|Change|Drop/ }).count(), 0);
-    await close(page, dialog);
-    await shot(`${account.key}-400`, page);
-    return { readOnly: true, cost: 'Asked in T3', savedVerdict: 'Approved' };
-  });
-  await check('Phone pitch copy identifies whose decision is pending', async () => {
-    const list = page.locator('.pitch-list');
-    const waiting = list.locator('li').filter({ hasText: blankPiece });
-    assert.match(await waiting.innerText(), /Awaiting the owner’s verdict · Read-only/);
-    assert.match(await page.locator('.pitch-flow').innerText(), /Waiting for the owner’s answer/);
-    assert.equal(await list.getByRole('button', { name: /Approve|Change|Drop/ }).count(), 0);
-  });
-  await check('Phone HQ hides project work shortcuts and a project floor restores them', async () => {
-    const work = page.locator('#btn-issues, #btn-pulls, #btn-queue, #btn-new');
-    assert.deepEqual(await work.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [0, 0, 0, 0]);
-    assert.equal(await page.locator('#workers .lite-empty').textContent(), 'No workers here.');
-    await floor.selectOption('plimbo');
-    await page.locator('#btn-new').waitFor();
-    assert.deepEqual(await work.evaluateAll(buttons => buttons.map(b => b.getClientRects().length)), [1, 1, 1, 1]);
-  });
+  const worker = await page.waitForFunction(([id, before]) => {
+    const { store } = window.__office ?? window.__lite;
+    return [...store.workers.values()].find(w => w.owner === id && !before.includes(w.id) && !w.status?.startsWith('sleep'));
+  }, [account.id, previous]).then(handle => handle.jsonValue());
+  const activeTerminal = page.locator('.xterm-helper-textarea');
+  if (!(await activeTerminal.isVisible())) {
+    if (lite) await page.locator('li.lite-worker').filter({ hasText: worker.name }).getByRole('button', { name: /open its terminal/i }).click();
+    else {
+      await page.keyboard.press('ControlOrMeta+k');
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('combobox').fill(worker.name);
+      await palette.getByRole('option').filter({ hasText: worker.name }).first().click();
+    }
+  }
+  await activeTerminal.waitFor();
+  await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Hosted fixture worker ready'));
+  await activeTerminal.press('x');
+  await activeTerminal.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Received: x'));
+  assert.ok(received.some(f => f.t === 'term.data' && f.workerId === worker.id), 'worker terminal received actual server frames');
+  await page.waitForFunction(() => !document.querySelector('#toasts .toast'));
+  await shot(`${account.key}-terminal-${lite ? 400 : 1280}`, page);
+  await close(page, page.getByRole('dialog').filter({ has: activeTerminal }));
+  return { worker: worker.id, terminalRoundTrip: true };
+}
+
+export async function hostedLimits({ page }, shot) {
+  if (!(await page.locator('#limits').isVisible())) {
+    const menu = await openMenu(page);
+    await menu.getByRole('menuitemcheckbox', { name: /Plan limits/ }).click();
+    await page.keyboard.press('Escape');
+  }
+  // Use the supported desktop camera mode with a persistent cursor for HUD clicks.
+  await menu(page, /Settings/);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const thirdPerson = settings.getByRole('radio', { name: /Third person/ });
+  if (!(await thirdPerson.isVisible())) await settings.getByRole('tab', { name: 'You', exact: true }).click();
+  await thirdPerson.click();
+  await close(page, settings);
+  const panel = page.locator('#limits');
+  await panel.getByRole('tab', { name: 'Claude' }).click();
+  await panel.getByRole('heading', { name: /^Claude limits/ }).waitFor();
+  assert.equal(await panel.getByRole('progressbar').first().getAttribute('aria-valuenow'), '25');
+  await panel.getByRole('tab', { name: 'Codex' }).click();
+  await panel.getByRole('heading', { name: /^Codex limits/ }).waitFor();
+  assert.equal(await panel.getByRole('progressbar').first().getAttribute('aria-valuenow'), '42');
+  await shot('owner-plan-limits-1280', page);
+  await panel.getByRole('tab', { name: 'Claude' }).click();
+  return { claudeUsed: 25, codexUsed: 42 };
 }

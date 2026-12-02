@@ -7,4 +7,4 @@ dist
 pw.txt
 __pycache__/
 .upgrade/
-.paradev/shots-e2e-owner/
+.paradev/shots-hosted-only/

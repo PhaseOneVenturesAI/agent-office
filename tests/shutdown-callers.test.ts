@@ -22,7 +22,7 @@ function deferred() {
 test('floor stays registered and visible to concurrent server shutdown until its children exit', async () => {
   const d = deferred(); let removed = false, published = false;
   const floor: any = { id: 'floor', def: { name: 'Project' }, info: () => ({ id: 'floor' }), shutdown: () => d.promise };
-  const ctx: any = { floors: new Map([['floor', floor]]), clients: new Map(), building: { isLocal: () => false, pending: () => [], remove: () => { removed = true; return floor.def; } }, broadcast: () => { published = true; }, pumpQueues() {} };
+  const ctx: any = { floors: new Map([['floor', floor]]), clients: new Map(), floorDesigns: { newUntil: () => 0 }, building: { isLocal: () => false, pending: () => [], remove: () => { removed = true; return floor.def; } }, broadcast: () => { published = true; }, pumpQueues() {} };
   const helpers = floorHelpers(ctx);
   const result = helpers.closeFloor(floor, 'Owner');
   try {

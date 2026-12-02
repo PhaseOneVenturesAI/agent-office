@@ -67,7 +67,6 @@ export function installPalette(ctx: Ctx, parts: PaletteParts) {
   function paletteEntries(): PaletteEntry[] {
     const { waiting, actions, meeting, hanging } = parts;
     const out: PaletteEntry[] = [];
-    const showProjectWork = !store.currentFloor()?.hq;
     for (const w of store.workers.values()) {
       const desk = DESK_BY_ID.get(w.deskId);
       const spot = desk && deskSpot(desk);
@@ -83,35 +82,31 @@ export function installPalette(ctx: Ctx, parts: PaletteParts) {
       });
     }
 
-    if (showProjectWork) {
-      const free = nearestFreeDesk();
-      const hireAt = (d: DeskDef) => () => actions.hireAtDesk(d.id);
-      out.push({
-        icon: '✨',
-        kind: 'Action',
-        title: 'Hire a worker',
-        detail: free ? `At ${free.label}, the free desk nearest you` : 'Every desk is taken',
-        keywords: ['new worker', 'spawn an agent'],
-        open: free ? hireAt(free) : () => toast('Every desk on this floor is taken', 'warn'),
-        walk: free ? () => walkThen(deskSpot(free)!, free.label, hireAt(free), free) : undefined,
-      });
-      out.push(at('queue', 'the task queue', { icon: '📋', kind: 'Action', title: 'Open the task queue', detail: 'Issues and tasks waiting for a worker', keywords: ['backlog', 'tasks'], open: showQueue }));
-    }
+    const free = nearestFreeDesk();
+    const hireAt = (d: DeskDef) => () => actions.hireAtDesk(d.id);
+    out.push({
+      icon: '✨',
+      kind: 'Action',
+      title: 'Hire a worker',
+      detail: free ? `At ${free.label}, the free desk nearest you` : 'Every desk is taken',
+      keywords: ['new worker', 'spawn an agent'],
+      open: free ? hireAt(free) : () => toast('Every desk on this floor is taken', 'warn'),
+      walk: free ? () => walkThen(deskSpot(free)!, free.label, hireAt(free), free) : undefined,
+    });
+    out.push(at('queue', 'the task queue', { icon: '📋', kind: 'Action', title: 'Open the task queue', detail: 'Issues and tasks waiting for a worker', keywords: ['backlog', 'tasks'], open: showQueue }));
     out.push({ icon: '⚙️', kind: 'Action', title: 'Settings', keywords: ['preferences', 'options'], open: () => parts.hud.showSettings() });
     if (store.invites) out.push({ icon: '👥', kind: 'Action', title: 'Invite teammates', keywords: ['team', 'add people'], open: () => openTeam(net) });
     else if (store.me.admin) out.push({ icon: '👥', kind: 'Action', title: 'Invite people', detail: 'Accounts', keywords: ['invite teammates', 'accounts', 'team'], open: () => openAccounts(net) });
     out.push({ icon: '🖼️', kind: 'Action', title: 'Hang a picture', detail: 'On a wall of this floor', keywords: ['decorate', 'frame', 'art'], open: hanging.startHanging });
     out.push({ icon: '🔎', kind: 'Action', title: 'Search the chat and every terminal', keywords: ['find'], open: showSearch });
 
-    if (showProjectWork) {
-      out.push(at('issues', 'the Issues board', { icon: '📌', kind: 'Board', title: 'Issues board', open: () => openBoard('issues', net, actions.boardActions()) }));
-      out.push(at('pulls', 'the PR board', { icon: '🔀', kind: 'Board', title: 'PR board', keywords: ['pull requests'], open: () => openBoard('pulls', net, actions.boardActions()) }));
-    }
+    out.push(at('issues', 'the Issues board', { icon: '📌', kind: 'Board', title: 'Issues board', open: () => openBoard('issues', net, actions.boardActions()) }));
+    out.push(at('pulls', 'the PR board', { icon: '🔀', kind: 'Board', title: 'PR board', keywords: ['pull requests'], open: () => openBoard('pulls', net, actions.boardActions()) }));
     out.push(at('services', 'the Services board', { icon: '🌐', kind: 'Board', title: 'Services board', detail: 'Web servers the workers are running', open: () => openServices() }));
     out.push(at('whiteboard', 'the whiteboard', { icon: '📝', kind: 'Board', title: 'Whiteboard', open: () => openWhiteboard(net) }));
-    if (showProjectWork) out.push(at('meeting', 'the meeting room', { icon: '🤝', kind: 'Board', title: 'Meeting room', keywords: ['call a meeting'], open: () => meeting.showMeeting() }));
+    out.push(at('meeting', 'the meeting room', { icon: '🤝', kind: 'Board', title: 'Meeting room', keywords: ['call a meeting'], open: () => meeting.showMeeting() }));
 
-    for (const pr of showProjectWork ? store.pulls.items : []) {
+    for (const pr of store.pulls.items) {
       out.push(
         at('pulls', 'the PR board', {
           icon: '🔀',
@@ -122,7 +117,7 @@ export function installPalette(ctx: Ctx, parts: PaletteParts) {
         }),
       );
     }
-    for (const issue of showProjectWork ? store.issues.items : []) {
+    for (const issue of store.issues.items) {
       out.push(
         at('issues', 'the Issues board', {
           icon: '📌',
