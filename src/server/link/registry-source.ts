@@ -57,7 +57,7 @@ function descriptor(home: string) {
     const value = jsonFile(file, 4096, stat => {
       if ((stat.mode & 0o7777) !== 0o600 || stat.uid !== process.getuid?.()) throw Error('Unsafe descriptor permissions');
     });
-    if (!record(value) || value.source !== 'harnessnext') throw Error('Unknown source');
+    if (!record(value) || Object.keys(value).length !== 3 || value.source !== 'harnessnext') throw Error('Invalid registry descriptor');
     const projectsFile = targetPath(home, value.projectsFile), harnessBin = targetPath(home, value.harnessBin);
     if (legacyFiles(home).includes(projectsFile) || harnessBin === legacyWriter(home)) throw Error('Expected successor paths');
     return { projectsFile, harnessBin };

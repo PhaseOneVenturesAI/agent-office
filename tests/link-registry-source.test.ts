@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -189,4 +189,53 @@ test('active source refuses unsafe, symlinked or missing dependencies with no le
   symlinkSync(path.join(f.home, 'missing.json'), f.descriptor);
   assert.equal((await f.snapshot()).registryStatus, 'registry-descriptor');
   assert.equal(existsSync(f.calls), false);
+});
+
+test('malformed or improperly owned registry descriptors block HQ and all project mutations', async t => {
+  const f = fixture(t);
+  const entries = { Fixture: { path: f.repo, localState: 'draft' } };
+  f.legacy(entries);
+  f.next(entries);
+  assert.deepEqual((await f.snapshot()).projects.map(row => row.project.name), ['Fixture']);
+  const legacy = readFileSync(f.config.projectsFile), successor = readFileSync(f.projectsFile);
+  const valid = { source: 'harnessnext', projectsFile: f.projectsFile, harnessBin: f.harnessBin };
+  const cases: Record<string, (subtest: TestContext) => void> = {
+    'invalid JSON': () => writeFileSync(f.descriptor, '{', { mode: 0o600 }),
+    'array instead of an object': () => json(f.descriptor, [valid]),
+    'unknown source': () => json(f.descriptor, { ...valid, source: 'unknown' }),
+    'extra field': () => json(f.descriptor, { ...valid, extra: true }),
+    'missing source': () => json(f.descriptor, { projectsFile: f.projectsFile, harnessBin: f.harnessBin }),
+    'missing projectsFile': () => json(f.descriptor, { source: valid.source, harnessBin: f.harnessBin }),
+    'missing harnessBin': () => json(f.descriptor, { source: valid.source, projectsFile: f.projectsFile }),
+    'different owner': subtest => {
+      json(f.descriptor, valid);
+      const owner = statSync(f.descriptor).uid;
+      subtest.mock.method(process, 'getuid', () => owner + 1);
+    },
+    'mode 0644': () => { json(f.descriptor, valid); chmodSync(f.descriptor, 0o644); },
+    'mode 0400': () => { json(f.descriptor, valid); chmodSync(f.descriptor, 0o400); },
+  };
+  for (const [name, setup] of Object.entries(cases)) {
+    await t.test(name, async subtest => {
+      setup(subtest);
+      const snapshot = await f.snapshot();
+      assert.deepEqual(snapshot.projects, []);
+      assert.equal(snapshot.registryStatus, 'registry-descriptor');
+      await refreshNeeds(f.home, () => assert.fail('legacy doctor ran'));
+      for (const request of [
+        { t: 'project.new', name: 'Blocked' },
+        { t: 'project.open', project: 'Fixture', confirm: 'Fixture' },
+        { t: 'project.add', repo: 'acme/blocked' },
+      ]) {
+        const id = randomUUID();
+        assert.equal(await f.blockedProjects.receive({ ...request, id }), true);
+        assert.deepEqual(f.results.at(-1), { t: 'project.result', id, ok: false, detail: registryStatusText['registry-descriptor'] });
+      }
+      assert.deepEqual(readFileSync(f.config.projectsFile), legacy);
+      assert.deepEqual(readFileSync(f.projectsFile), successor);
+      assert.equal(existsSync(requestsDir(f.home)), false);
+      assert.equal(existsSync(linkRegistryFile(f.home)), false);
+      assert.equal(existsSync(f.calls), false);
+    });
+  }
 });
