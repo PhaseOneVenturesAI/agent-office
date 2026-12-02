@@ -31,6 +31,7 @@
 .queue-title a { color: inherit; text-decoration: none; }
 .queue-title a:hover { text-decoration: underline; }
 .queue-meta { font-size: 12px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-meta.queue-permission { white-space: normal; overflow-wrap: anywhere; }
 /* The task's prompt behind a disclosure: the collapsed row peeks at its first line, and opening it
    shows the full text, wrapped and selectable so it can be copied. */
 .queue-details { margin-top: 2px; }

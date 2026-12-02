@@ -103,7 +103,9 @@ export function installArrival(ctx: Ctx, core: CoreState, parts: ArrivalParts) {
       floorWentWhileAway(wasOn);
     } else if (!store.floor) travel.arrive();
     maps.offTheRoof();
-    if (voice.inVoice || voice.sharing) net.send({ t: 'voice', voice: voice.inVoice, muted: voice.muted, sharing: voice.sharing });
+    if (voice.inVoice || voice.sharing || voice.cameraOn) {
+      net.send({ t: 'voice', voice: voice.inVoice, muted: voice.muted, sharing: voice.sharing, video: voice.cameraOn });
+    }
     if (player.seat) net.send({ t: 'sit', seat: player.seat.key });
     const carrying = core.carrying;
     if (carrying) net.send({ t: 'carry', issue: carrying.issue, title: carrying.title });

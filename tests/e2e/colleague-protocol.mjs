@@ -155,7 +155,8 @@ export async function hqChatBoundary(managerSocket, teammateSocket, ownerSocket,
 }
 
 export async function queueBoundary(socket, other) {
-  await denial(socket, { t: 'queue.remove', taskId: other.id }, /own sign-ins|only.*own/i);
+  const refusal = await denial(socket, { t: 'queue.remove', taskId: other.id }, /who queued this task/);
+  assert.equal(refusal, `Only ${other.addedBy} (who queued this task) or an admin can remove it.`);
   await denial(socket, { t: 'queue.limit', maxWorkers: 1 }, /Only an admin/);
   assert.ok(socket.welcome.queue.tasks.some(t => t.id === other.id), 'other account’s queued task remains visible');
   return { otherAccountCancel: 'refused', queueLimit: 'refused' };

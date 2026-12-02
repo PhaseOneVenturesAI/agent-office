@@ -1,21 +1,26 @@
-import { canUseWorker, OWN_WORKER, sanitizeSharedWith } from '../../worker-ownership.js';
+import { isOfficeAdmin, sanitizeSharedWith } from '../../worker-ownership.js';
 import type { Ctx } from '../../office/context.js';
 import type { Client } from '../../office/client.js';
 // The floor's task queue: adding, moving and retrying tasks, and how many workers it keeps busy.
 import { isAgentEffort, isAgentProvider, type QueueClientMsg } from '../../../shared/protocol.js';
 import { OPEN_CODE_MODEL_MAX } from '../../../shared/providers.js';
+import { canManageQueueTask } from '../../../shared/queue-ownership.js';
 import { num, str } from '../../office/input.js';
 import { here } from './common.js';
 import type { HandlerMap, ViewPieces } from './types.js';
 
 export const queueView: ViewPieces['queue'] = (_ctx, floor) => floor?.queue.state() ?? { tasks: [], maxWorkers: 0 };
 
-function ownTask(ctx: Ctx, c: Client, id: string, quietMissing = false) {
+function ownTask(ctx: Ctx, c: Client, id: string, action: 'remove' | 'move' | 'requeue') {
   const floor = here(ctx, c);
   const task = floor?.queue.state().tasks.find((t) => t.id === id);
-  if (!floor || !task) { if (!quietMissing) ctx.warn(c, 'No such task'); return; }
-  if (!canUseWorker(ctx, c.accountId, task.owner, task.provider ?? floor.workers.defaultProvider)) {
-    ctx.warn(c, OWN_WORKER); return;
+  if (!floor || !task) { if (action !== 'move') ctx.warn(c, 'No such task'); return; }
+  if (!canManageQueueTask(task, c.accountId, isOfficeAdmin(ctx, c.accountId))) {
+    const owner = ctx.accounts.get(task.owner);
+    ctx.warn(c, owner
+      ? `Only ${owner.name} (who queued this task) or an admin can ${action} it.`
+      : `Only an admin can ${action} this task.`);
+    return;
   }
   return floor;
 }
@@ -48,19 +53,23 @@ export function addQueueTask(ctx: Ctx, c: Client, msg: Extract<QueueClientMsg, {
 export const queueHandlers = {
   'queue.add': addQueueTask,
   'queue.remove'(ctx, c, msg) {
-    const floor = ownTask(ctx, c, str(msg.taskId, 32));
-    if (floor) ctx.warn(c, floor.queue.remove(str(msg.taskId, 32)));
+    const id = str(msg.taskId, 32);
+    const floor = ownTask(ctx, c, id, 'remove');
+    if (floor) ctx.warn(c, floor.queue.remove(id));
   },
   'queue.move'(ctx, c, msg) {
-    ownTask(ctx, c, str(msg.taskId, 32), true)?.queue.move(str(msg.taskId, 32), num(msg.delta) < 0 ? -1 : 1);
+    const id = str(msg.taskId, 32);
+    ownTask(ctx, c, id, 'move')?.queue.move(id, num(msg.delta) < 0 ? -1 : 1);
   },
   'queue.retry'(ctx, c, msg) {
-    const floor = ownTask(ctx, c, str(msg.taskId, 32));
-    if (floor) ctx.warn(c, floor.queue.retry(str(msg.taskId, 32)));
+    const id = str(msg.taskId, 32);
+    const floor = ownTask(ctx, c, id, 'requeue');
+    if (floor) ctx.warn(c, floor.queue.retry(id));
   },
   'queue.clear'(ctx, c) {
     const floor = here(ctx, c);
-    if (floor?.queue.state().tasks.some((t) => !canUseWorker(ctx, c.accountId, t.owner, t.provider ?? floor.workers.defaultProvider))) return ctx.warn(c, 'Clear only your own tasks individually; this queue also contains other accounts’ work.');
+    const admin = isOfficeAdmin(ctx, c.accountId);
+    if (floor?.queue.state().tasks.some((t) => !canManageQueueTask(t, c.accountId, admin))) return ctx.warn(c, 'Clear only your own tasks individually; this queue also contains other accounts’ work.');
     floor?.queue.clear();
   },
   'queue.limit'(ctx, c, msg) {
