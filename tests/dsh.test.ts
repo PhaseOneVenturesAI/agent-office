@@ -25,6 +25,7 @@ import {
   type DshLaunch,
 } from '../src/server/dsh.js';
 import { Ledger } from '../src/server/usage.js';
+import { KimiSession } from '../src/server/kimi.js';
 import { WorkerManager, type WorkerEvents } from '../src/server/workers.js';
 import type { Usage, WorkerAction, WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
 
@@ -154,6 +155,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ng' } });
       out({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
       pendingPrompt = null;
+      // The turn is over, but a background task was still running: it reports back after the
+      // prompt resolved, and the agent starts a follow-up turn of its own (issue #142).
+      if (process.env.DSH_FAKE_BACKGROUND === '1') {
+        setTimeout(() => {
+          update({ sessionUpdate: 'tool_call', toolCallId: 'bg1', title: 'Run tests', kind: 'execute', status: 'in_progress', rawInput: { command: 'npm test' } });
+          setTimeout(() => {
+            update({ sessionUpdate: 'tool_call_update', toolCallId: 'bg1', status: 'completed' });
+            update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'all tests passed\n' } });
+          }, 120);
+        }, 120);
+      }
       return;
     }
     pendingPermission = { id: agentRequestId++, promptId: msg.id };
@@ -260,6 +272,23 @@ function recorder() {
 function startSession(f: Fixture, launch: Partial<DshLaunch> = {}, env: Record<string, string> = {}) {
   const { state, events } = recorder();
   const session = new DshSession(
+    {
+      file: process.execPath,
+      args: [f.agent],
+      cwd: f.root,
+      env: { ...process.env, DSH_FAKE_LOG: f.log, DSH_FAKE_SESSIONS: f.sessions, DSH_FAKE_ANSWER: f.answers, ...env },
+      ...launch,
+    },
+    events,
+  );
+  session.start();
+  return { session, state };
+}
+
+/** Kimi speaks the same wire (see src/server/kimi.ts), so the same fake agent drives it. */
+function startKimiSession(f: Fixture, launch: Partial<DshLaunch> = {}, env: Record<string, string> = {}) {
+  const { state, events } = recorder();
+  const session = new KimiSession(
     {
       file: process.execPath,
       args: [f.agent],
@@ -754,6 +783,37 @@ test('a line typed into the terminal is echoed, submitted as one prompt, and rep
   assert.deepEqual(state.prompts, ['fix the login']);
   assert.match(state.output, /fix the login/);
   await waitFor(() => state.statuses, (s) => s.includes('done'));
+});
+
+/**
+ * Issue #142: the turn ends while a background test task is still running, then the task reports
+ * back and the agent starts a follow-up turn of its own — all after the prompt resolved. The
+ * worker must not stay done through that: the follow-up activity flips it back to working, and
+ * only a quiet spell after it reads as done again (the done the webhook may announce).
+ */
+async function expectDoneOnlyWhenIdle(session: { prompt(text: string): void }, state: Recorded) {
+  await waitFor(() => state.statuses, (s) => s.includes('idle'));
+  session.prompt('fix it and verify with npm test');
+  // The turn ends: done — then the background task reports back and the agent carries on.
+  await waitFor(() => state.statuses, (s) => s.includes('done'));
+  await waitFor(() => state.statuses, (s) => s.lastIndexOf('working') > s.indexOf('done'));
+  // Only once the follow-up turn has gone quiet does the worker read as done again.
+  await waitFor(() => state.statuses, (s) => s.lastIndexOf('done') > s.lastIndexOf('working'));
+  assert.deepEqual(state.statuses.slice(state.statuses.indexOf('idle') + 1), ['working', 'done', 'working', 'done']);
+}
+
+test('a DSH worker whose agent keeps going after its turn reads as working until it is really idle', async (t) => {
+  const f = tracked(t);
+  const { session, state } = startSession(f, { afterTurnIdleMs: 300 }, { DSH_FAKE_NO_PERMISSION: '1', DSH_FAKE_BACKGROUND: '1' });
+  t.after(() => session.close());
+  await expectDoneOnlyWhenIdle(session, state);
+});
+
+test('a Kimi worker whose agent keeps going after its turn reads as working until it is really idle', async (t) => {
+  const f = tracked(t);
+  const { session, state } = startKimiSession(f, { afterTurnIdleMs: 300 }, { DSH_FAKE_NO_PERMISSION: '1', DSH_FAKE_BACKGROUND: '1' });
+  t.after(() => session.close());
+  await expectDoneOnlyWhenIdle(session, state);
 });
 
 // ---------------------------------------------------------------------------

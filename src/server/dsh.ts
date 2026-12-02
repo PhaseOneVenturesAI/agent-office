@@ -17,6 +17,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { commandAction, toolAction } from '../shared/actions.js';
 import type { AgentEffort, Usage, WorkerAction, WorkerStatus } from '../shared/protocol.js';
+import { AFTER_TURN_IDLE_MS, AfterTurnIdle } from './after-turn.js';
 
 export const DSH_PROFILE_DEFAULT = 'acp';
 /** Where a floor keeps the sessions the office lists and resumes (under its .agent-office dir). */
@@ -714,6 +715,7 @@ export interface DshLaunch {
   resumeSessionId?: string;
   /** Sent as the first prompt once the session is ready. */
   firstPrompt?: string;
+  afterTurnIdleMs?: number; // post-turn quiet spell before done (see after-turn.ts); tests shorten it
 }
 
 
@@ -734,6 +736,7 @@ export class DshSession {
   private renderer = new DshRenderer();
   private assistantTurn = new AssistantTurn();
   private prompting = false;
+  private afterTurn: AfterTurnIdle;
   private finished = false;
   private closing = false;
   private closeDone?: Promise<void>;
@@ -742,7 +745,9 @@ export class DshSession {
   constructor(
     private launch: DshLaunch,
     private events: DshEvents,
-  ) {}
+  ) {
+    this.afterTurn = new AfterTurnIdle(launch.afterTurnIdleMs ?? AFTER_TURN_IDLE_MS, (status) => events.status(status), () => this.prompting || !!this.permission || this.finished);
+  }
 
   get id(): string | undefined {
     return this.sessionId;
@@ -956,6 +961,7 @@ export class DshSession {
       return;
     }
     this.prompting = true;
+    this.afterTurn.prompt();
     this.assistantTurn.reset();
     this.events.status('working');
     this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: clean }] }, 0)
@@ -969,6 +975,7 @@ export class DshSession {
         // "Worked" and "Stopped" are the harness's own words for those two endings.
         if (stop && stop !== 'end_turn' && stop !== 'cancelled') this.events.output(notice('quiet', oneLine(stop, 80)));
         this.events.status('done');
+        this.afterTurn.resolved();
       })
       .catch((err) => {
         this.prompting = false;
@@ -976,6 +983,7 @@ export class DshSession {
         this.events.output(notice('bad', `prompt failed: ${oneLine(reason(err), 300)}`));
         this.events.action(undefined);
         this.events.status('done');
+        this.afterTurn.resolved();
       });
   }
 
@@ -1015,9 +1023,9 @@ export class DshSession {
     this.send({ jsonrpc: '2.0', id: permission.id, result: { outcome } });
     const label = cancelled || !optionId ? 'permission cancelled' : `permission answered: ${oneLine(optionId, 80)}`;
     this.events.output(notice('quiet', label));
-    // Answering a prompt's question puts the turn back to work; answering autonomous work leaves the
-    // session ready for the next prompt.
-    this.events.status(this.prompting ? 'working' : 'idle');
+    // A prompt's question answered is its turn working again; a post-turn one is activity; neither: idle.
+    if (this.prompting) this.events.status('working');
+    else if (!this.afterTurn.resumed()) this.events.status('idle');
   }
 
   private onPermission(id: unknown, params: unknown): void {
@@ -1035,6 +1043,8 @@ export class DshSession {
     if (rendered.text) this.events.output(rendered.text);
     if (rendered.usage) this.events.usage(rendered.usage);
     if (rendered.action !== undefined) this.events.action(rendered.action);
+    // Post-turn activity — a background task, a turn the agent started itself — means not done.
+    if (!isRec(params) || !str(params.sessionId) || params.sessionId === this.sessionId) this.afterTurn.update();
   }
 
   // --- framing --------------------------------------------------------------
@@ -1128,6 +1138,7 @@ export class DshSession {
   private finish(code: number | null, error?: string): void {
     if (this.finished) return;
     this.finished = true;
+    this.afterTurn.close();
     const quiet = this.closing;
     for (const waiter of this.pending.values()) waiter.reject(new Error('the DeepSeek Harness process ended'));
     this.pending.clear();
