@@ -11,6 +11,7 @@ import { AssistantTurn } from './assistant-text.js';
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AgentEffort } from '../shared/protocol.js';
+import { AFTER_TURN_IDLE_MS, AfterTurnIdle } from './after-turn.js';
 import {
   DshRenderer,
   allowOption,
@@ -75,6 +76,7 @@ export class KimiSession {
   private renderer = new DshRenderer();
   private assistantTurn = new AssistantTurn();
   private prompting = false;
+  private afterTurn: AfterTurnIdle;
   private finished = false;
   private closing = false;
   private closeDone?: Promise<void>;
@@ -83,7 +85,9 @@ export class KimiSession {
   constructor(
     private launch: DshLaunch,
     private events: DshEvents,
-  ) {}
+  ) {
+    this.afterTurn = new AfterTurnIdle(launch.afterTurnIdleMs ?? AFTER_TURN_IDLE_MS, (status) => events.status(status), () => this.prompting || !!this.permission || this.finished);
+  }
 
   get id(): string | undefined {
     return this.sessionId;
@@ -298,6 +302,7 @@ export class KimiSession {
       return;
     }
     this.prompting = true;
+    this.afterTurn.prompt();
     this.assistantTurn.reset();
     this.events.status('working');
     this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: clean }] }, 0)
@@ -310,6 +315,7 @@ export class KimiSession {
         this.events.action(undefined);
         if (stop && stop !== 'end_turn' && stop !== 'cancelled') this.events.output(notice('quiet', oneLine(stop, 80)));
         this.events.status('done');
+        this.afterTurn.resolved();
       })
       .catch((err) => {
         this.prompting = false;
@@ -317,6 +323,7 @@ export class KimiSession {
         this.events.output(notice('bad', `prompt failed: ${oneLine(reason(err), 300)}`));
         this.events.action(undefined);
         this.events.status('done');
+        this.afterTurn.resolved();
       });
   }
 
@@ -356,9 +363,10 @@ export class KimiSession {
     this.send({ jsonrpc: '2.0', id: permission.id, result: { outcome } });
     const label = cancelled || !optionId ? 'permission cancelled' : `permission answered: ${oneLine(optionId, 80)}`;
     this.events.output(notice('quiet', label));
-    // Answering a prompt's question puts the turn back to work; answering autonomous work leaves the
-    // session ready for the next prompt.
-    this.events.status(this.prompting ? 'working' : 'idle');
+    // Answering a prompt's question puts the turn back to work; answering a turn the agent started
+    // by itself is post-turn activity; answering with neither leaves the session ready for the next prompt.
+    if (this.prompting) this.events.status('working');
+    else if (!this.afterTurn.resumed()) this.events.status('idle');
   }
 
   private onPermission(id: unknown, params: unknown): void {
@@ -376,6 +384,10 @@ export class KimiSession {
     if (rendered.text) this.events.output(rendered.text);
     if (rendered.usage) this.events.usage(rendered.usage);
     if (rendered.action !== undefined) this.events.action(rendered.action);
+    // The turn is over but the agent is still saying things — a background task, a turn it started
+    // itself: the worker is not done, whatever the prompt's resolution said.
+    const own = !isRec(params) || !str(params.sessionId) || params.sessionId === this.sessionId;
+    if (own) this.afterTurn.update();
   }
 
   // --- framing --------------------------------------------------------------
@@ -469,6 +481,7 @@ export class KimiSession {
   private finish(code: number | null, error?: string): void {
     if (this.finished) return;
     this.finished = true;
+    this.afterTurn.close();
     const quiet = this.closing;
     for (const waiter of this.pending.values()) waiter.reject(new Error('the Kimi process ended'));
     this.pending.clear();
