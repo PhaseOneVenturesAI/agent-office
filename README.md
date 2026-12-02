@@ -403,6 +403,7 @@ Queue entries are visible to everyone on the floor. Only the person who queued a
 | L | Hang a sign over a desk ("Operations", "Code cleanup") |
 | T / Enter | Chat |
 | G / 1–9, 0 | Emote: hold G for the wheel (point and let go), or tap G and click; a number key plays one straight away. Wave, thumbs up or down, clap, point, shrug, laugh, facepalm, the six seven — or a dance that loops until you move. Everyone on your floor sees it |
+| J | Boop: face someone within arm's reach and press J for a lighthearted punch — they stagger with a star burst and a yelp, and everyone on your floor sees both |
 | U | Set a status over your head, like ☕ BRB or 📅 In a meeting, until you clear it |
 | V | Join voice; then hold V to talk |
 | M | Mute / unmute in voice |
