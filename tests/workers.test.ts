@@ -1351,6 +1351,31 @@ test('a worker is stamped with when it started waiting on someone, afresh each t
   assert.ok(worker.waitingSince! > asked, 'finishing is a new wait');
 });
 
+test('a worker whose tool call ends after its turn was declared done reads as working again', async (t) => {
+  const f = fixture();
+  isolateProviderEnvironment(f, t);
+  const oldLog = process.env.FAKE_AGENT_LOG;
+  process.env.FAKE_AGENT_LOG = f.log;
+  t.after(() => { if (oldLog === undefined) delete process.env.FAKE_AGENT_LOG; else process.env.FAKE_AGENT_LOG = oldLog; f.close(); });
+  const workers = manager(f, f.claude, []);
+  t.after(() => workers.shutdown());
+  const worker = workers.spawn('desk-1', 'test', 'fix the login and verify with npm test');
+  assert.notEqual(typeof worker, 'string'); if (typeof worker === 'string') return;
+  const calls = await waitFor(f.read, (x) => x.some((r) => r.kind === 'claude' && r.args.includes('--settings')));
+  const token = calls.find((r) => r.kind === 'claude' && r.args.includes('--settings'))!.env.hookToken!;
+  const hook = (event: string, extra = {}) => workers.handleHook(worker.id, token, event, { session_id: 'background', ...extra });
+  hook('SessionStart');
+  hook('UserPromptSubmit', { prompt: 'fix the login and verify with npm test' });
+  hook('Stop');
+  assert.equal(worker.status, 'done');
+  // A background test run finishing after the turn: the agent is still going, not done.
+  hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'npm test' } });
+  assert.equal(worker.status, 'working');
+  // Its follow-up turn ending settles it again.
+  hook('Stop');
+  assert.equal(worker.status, 'done');
+});
+
 /** Each Claude worker launch so far (not the task namer's calls), oldest first. */
 const launches = (f: Fixture) => f.read().filter((r) => r.kind === 'claude' && r.args.includes('--settings'));
 /** What a launch was told to do: the prompt after `--`, if any. */
