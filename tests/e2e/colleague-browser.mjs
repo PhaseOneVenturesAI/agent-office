@@ -344,11 +344,12 @@ const retiredLabel = /\bHQ\b|Studio|Open floor|New project|Add your project|Link
 
 export async function hostedMenu({ page }) {
   const panel = await openMenu(page);
-  const names = await panel.getByRole('menuitem').allTextContents();
+  const names = await panel.locator('[role^=menuitem]').allTextContents();
   assert.ok(names.length > 5);
   assert.doesNotMatch(names.join('\n'), retiredLabel);
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Control+k');
+  await panel.waitFor({ state: 'hidden' });
+  await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await palette.waitFor();
   assert.doesNotMatch((await palette.getByRole('option').allTextContents()).join('\n'), retiredLabel);
@@ -384,7 +385,7 @@ export async function hireAndTerminal({ account, page, received }, shot, { lite 
     await prompt.locator('textarea').first().fill('Check the hosted phone terminal');
     await prompt.getByRole('button', { name: 'Hire & start', exact: true }).click();
   } else {
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ControlOrMeta+k');
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await palette.getByRole('combobox').fill('Hire a worker');
     await palette.getByRole('option', { name: /Hire a worker/ }).click();
@@ -397,9 +398,9 @@ export async function hireAndTerminal({ account, page, received }, shot, { lite 
   }, [account.id, previous]).then(handle => handle.jsonValue());
   const activeTerminal = page.locator('.xterm-helper-textarea');
   if (!(await activeTerminal.isVisible())) {
-    if (lite) await page.locator('li.lite-worker').filter({ hasText: worker.name }).getByRole('button', { name: /Terminal/ }).click();
+    if (lite) await page.locator('li.lite-worker').filter({ hasText: worker.name }).getByRole('button', { name: /open its terminal/i }).click();
     else {
-      await page.keyboard.press('Control+k');
+      await page.keyboard.press('ControlOrMeta+k');
       const palette = page.getByRole('dialog', { name: 'Command palette' });
       await palette.getByRole('combobox').fill(worker.name);
       await palette.getByRole('option').filter({ hasText: worker.name }).first().click();
@@ -417,7 +418,11 @@ export async function hireAndTerminal({ account, page, received }, shot, { lite 
 }
 
 export async function hostedLimits({ page }, shot) {
-  if (!(await page.locator('#limits').isVisible())) await menu(page, /Plan limits/);
+  if (!(await page.locator('#limits').isVisible())) {
+    const menu = await openMenu(page);
+    await menu.getByRole('menuitemcheckbox', { name: /Plan limits/ }).click();
+    await page.keyboard.press('Escape');
+  }
   const panel = page.locator('#limits');
   await panel.getByRole('tab', { name: 'Claude' }).click();
   await panel.getByRole('heading', { name: /^Claude limits/ }).waitFor();

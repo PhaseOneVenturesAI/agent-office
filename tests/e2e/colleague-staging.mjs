@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { accounts, manager, owner, root, secondTeammate, stage, startOffice, teammate } from './colleague-fixtures.mjs';
+import { accounts, manager, owner, root, secondManager, secondTeammate, stage, startOffice, teammate } from './colleague-fixtures.mjs';
 import { connect, floorBoundary, queueBoundary, retiredIntegration } from './colleague-protocol.mjs';
 import { boardsAndWorker, chatBetween, colleague, floorChecks, hireAndTerminal, hostedLimits, hostedMenu, launchBrowser,
   phoneChecks, queueAdd, queueRemove, screenShare, voiceBetween, westWall } from './colleague-browser.mjs';
@@ -104,18 +104,29 @@ async function run() {
     }
 
     browser = await launchBrowser();
-    for (const account of accounts) {
-      await check(account.key, '3D sign-in and account avatar at 1280px', async () => {
-        const client = await colleague(browser, url, sandbox, account);
-        desktops.set(account.key, client);
+    const checkIsolation = ({ account, errors, blocked }) => check(account.key, '3D console and off-origin isolation', () => {
+      assert.deepEqual(errors, []);
+      assert.deepEqual(blocked, []);
+    });
+    for (const account of [secondTeammate, secondManager, owner, manager, teammate]) {
+      const key = account.key;
+      let client;
+      await check(key, '3D sign-in and account avatar at 1280px', async () => {
+        client = await colleague(browser, url, sandbox, account);
+        return { width: 1280 };
       });
-    }
-    for (const [key, client] of desktops) {
+      if (!client) continue;
+      desktops.set(key, client);
       await check(key, 'Public floors, elevator rides and hosted menu', async () => ({
         ...await floorChecks(client, shot), ...await hostedMenu(client),
       }));
       await check(key, 'West wall and machine display without retired fixtures', () => westWall(client, shot));
       await check(key, 'Issue and PR boards and worker sharing', () => boardsAndWorker(client, shot));
+      if (![owner, manager, teammate].includes(account)) {
+        await checkIsolation(client);
+        await client.context.close();
+        desktops.delete(key);
+      }
     }
     const admin = desktops.get(owner.key);
     const pair = [desktops.get(manager.key), desktops.get(teammate.key)];
@@ -152,11 +163,8 @@ async function run() {
       }
     }
 
-    for (const [key, client] of desktops) {
-      await check(key, '3D console and off-origin isolation', () => {
-        assert.deepEqual(client.errors, []);
-        assert.deepEqual(client.blocked, []);
-      });
+    for (const client of desktops.values()) {
+      await checkIsolation(client);
       await client.context.close();
     }
 

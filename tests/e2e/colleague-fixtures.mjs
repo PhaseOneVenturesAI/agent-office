@@ -83,6 +83,9 @@ export function stage({ legacy = false } = {}) {
         salt: salt.toString('hex'), hash: scryptSync(password, salt, 32).toString('hex') };
     }) });
     writeFileSync(join(bin, 'gh'), `#!${process.execPath}\n${readFileSync(new URL('./fixture-gh.cjs', import.meta.url), 'utf8')}`, { mode: 0o700 });
+    const codexHome = join(data, 'homes', owner.id, 'codex');
+    mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+    writeJSON(join(codexHome, 'auth.json'), {});
     for (const provider of ['claude', 'codex']) {
       const stub = readFileSync(new URL('./fixture-provider.cjs', import.meta.url), 'utf8');
       writeFileSync(join(bin, provider), `#!${process.execPath}\n${stub}`, { mode: 0o700 });
