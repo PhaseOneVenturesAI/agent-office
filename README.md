@@ -414,7 +414,7 @@ Server edits restart the server, not the workers. After changing `ptyhost.ts`, b
 
 [docs/code-layout.md](docs/code-layout.md) says where the code lives, and where a new feature's pieces go.
 
-On upgrades, retired private floors are hidden and their records and directories stay on disk. Public repository floors and their existing Design books remain available.
+On upgrades, retired private floors are hidden and their records and directories stay on disk. Public repository floors remain available, including Design books saved in `drafts.json`. Studio-launched Design books saved in `studio.json` are no longer shown. Their data stays on disk.
 
 The rules for coding agents working on this repository are in [`AGENTS.md`](AGENTS.md), which Codex, OpenCode and most other agent CLIs read. `CLAUDE.md` only imports it for Claude Code, so new rules go in `AGENTS.md`.
 

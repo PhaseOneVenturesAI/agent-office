@@ -14,6 +14,8 @@ import { AGENT_PROVIDERS, type AgentProvider } from '../shared/providers.js';
 import type { NodeFrame } from './nodes.js';
 import { accessHeaders, ACCESS_HELP, officeOrigin, nodeSocket, handshakeFailure } from './join-access.js';
 
+export const REMOVED_LOCAL_CONNECTION = 'agent-office: this command was removed: Agent Office no longer connects to a local computer';
+
 const HELP = `agent-office join — make this computer a satellite of an office
 
 Usage:
@@ -115,6 +117,10 @@ export async function joinCommand(argv: string[]): Promise<number> {
       } else if (a === '--token') token = value();
       else if (a === '--name') name = value();
       else if (a === '--cloudflare-access') cloudflareAccess = true;
+      else if (a === '--cubbies' || a.startsWith('--cubbies=')) {
+        console.error(REMOVED_LOCAL_CONNECTION);
+        return 2;
+      }
       else if (a.startsWith('-')) throw new Error(`unknown option ${a}`);
       else if (url) throw new Error(`one office at a time: ${url} or ${a}?`);
       else url = a;

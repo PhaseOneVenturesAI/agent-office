@@ -104,3 +104,13 @@ test('retired private floors stay hidden and survive edits to the public floor l
   for (const row of retired) assert.deepEqual(rows.find((r: { id: string }) => r.id === row.id), row);
   assert.deepEqual(new Building(dataDir, root).list().map(d => d.id), ['api', 'docs', 'hq-3']);
 });
+
+test('an ordinary local floor named HQ stays visible', (t) => {
+  const { root, dataDir, defs } = office(t);
+  const floor = { ...defs[0], id: 'hq', name: 'HQ', repo: undefined, dir: path.join(root, 'HQ') };
+  mkdirSync(floor.dir);
+  writeFileSync(path.join(dataDir, 'floors.json'), JSON.stringify([floor, ...defs]));
+  const building = new Building(dataDir, root);
+  assert.deepEqual(building.list()[0], floor);
+  assert.equal(building.ensureLocal(floor.dir, 'the office')?.id, 'hq');
+});

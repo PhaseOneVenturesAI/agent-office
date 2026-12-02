@@ -418,8 +418,7 @@ export class Building {
         ids.add(s.id);
         // Preserve private, retired floor records on disk without ever opening their checkouts.
         const privateHQ = /^hq(?:-[0-9]+)?$/.test(s.id) && !normalizeRepo(s.repo) &&
-          (path.basename(s.dir) === s.id && path.basename(path.dirname(s.dir)) === 'hq' ||
-           s.id === 'hq' && s.name === 'HQ' && s.addedBy !== 'the office');
+          path.basename(s.dir) === s.id && path.basename(path.dirname(s.dir)) === 'hq';
         if (s.draft === true || privateHQ) {
           this.retiredFloors.set(s.id, { ...s, dir: s.dir });
           continue;
