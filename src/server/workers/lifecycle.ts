@@ -68,6 +68,10 @@ export function answered(h: WorkerHandle, now = Date.now()) {
   if (h.info.status === 'needs_input') {
     h.leftNeedsInputAt = now;
     h.setStatus('working');
+  } else if (h.info.status === 'done') {
+    // A call ending after the turn was declared over — a background task finishing, say — means the
+    // agent is still going: read as working until its next Stop (or an idle prompt) settles it.
+    h.setStatus('working');
   }
 }
 
