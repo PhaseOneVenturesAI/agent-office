@@ -4,6 +4,7 @@
  * is features/voice's; the video and how it's drawn are screen.ts's.
  */
 import { clip } from '../../ui/dom';
+import type { SettingsPane } from '../../ui/settings';
 import type { Ctx } from '../../core/context';
 import { aside, hintTitle, key, onE } from '../../core/hint';
 import { store } from '../../state';
@@ -24,6 +25,8 @@ export interface TvDeps {
   watch(): void;
   /** Shares your screen, or stops sharing it (see features/voice). */
   toggleShare(): void;
+  /** Settings, open at `pane` (the TV's volume is under Sound). */
+  showSettings(pane?: SettingsPane): void;
 }
 
 export function installTv(ctx: Ctx, deps: TvDeps) {
@@ -50,6 +53,7 @@ export function installTv(ctx: Ctx, deps: TvDeps) {
         sharing: () => ctx.voice.sharing,
         watch: () => deps.watch(),
         toggleShare: () => deps.toggleShare(),
+        openVolume: () => deps.showSettings('sound'),
       }),
     ),
   });

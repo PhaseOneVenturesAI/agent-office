@@ -105,7 +105,7 @@ export class TvScreen {
 
     if (p && this.obj) {
       const s = this.ctx.settings;
-      const gain = s.musicMuted || this.share ? 0 : s.music * s.music;
+      const gain = s.tvMuted || this.share ? 0 : s.tv * s.tv;
       const d = Math.max(REF, far);
       p.setVolume(gain * (REF / (REF + ROLLOFF * (d - REF))));
       // It's under the canvas, so it only shows through the hole; it's lined up even while it doesn't, so it's ready.
