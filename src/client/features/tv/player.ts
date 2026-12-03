@@ -101,6 +101,20 @@ export class TvPlayer {
     if (now || !this.playing) p.playVideo();
   }
 
+  /** Back to where everyone is now that someone's skipped: an ended video plays again if that's before its end. */
+  seek() {
+    this.ended = false;
+    this.sync(true);
+    this.changed();
+  }
+
+  /** How far in it is and how long it is, in seconds, once YouTube knows; a live stream has no length (0). */
+  position(): { at: number; length: number } | null {
+    const p = this.player;
+    if (!p || !this.ready || this.error) return null;
+    return { at: Math.max(0, this.at()), length: p.getDuration() || 0 };
+  }
+
   /** 0–1. */
   setVolume(v: number) {
     const next = Math.round(Math.max(0, Math.min(1, v)) * 100);

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { checkTvUrl, type TvState } from '../shared/tv.js';
+import { TV_SEEK_MAX, checkTvUrl, type TvState } from '../shared/tv.js';
 
 interface Saved {
   id: string;
@@ -35,6 +35,14 @@ export class TvSet {
     this.s = { id: v.id, url: v.url, by, startedAt: Date.now() };
     this.save();
     return { ok: true };
+  }
+
+  /** Jumps the video to `at` seconds in; false when nothing's on or `at` isn't a time. */
+  seek(at: unknown): boolean {
+    if (!this.s || typeof at !== 'number' || !Number.isFinite(at)) return false;
+    this.s.startedAt = Date.now() - Math.round(Math.max(0, Math.min(TV_SEEK_MAX, at)) * 1000);
+    this.save();
+    return true;
   }
 
   /** Turns the video off; false when nothing was on. */

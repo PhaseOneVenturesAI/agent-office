@@ -73,11 +73,21 @@ export class TvScreen {
     return this.share ? 'share' : store.tv && this.ctx.inOffice() ? 'video' : 'idle';
   }
 
+  /** Where the video is and how long it is, in seconds, or null with none playing (or a screen shared over it). */
+  position(): { at: number; length: number } | null {
+    return this.share ? null : (this.player?.position() ?? null);
+  }
+
   /** Each frame: the video started or stopped as the office says, lined up, heard, and shown or not. */
   tick() {
     const v = this.ctx.inOffice() ? store.tv : null;
     if (!v) this.stopPlayer();
-    else if (!this.playing || this.playing.id !== v.id || this.playing.startedAt !== v.startedAt) this.startPlayer(v.id, v.startedAt);
+    else if (!this.playing || this.playing.id !== v.id) this.startPlayer(v.id, v.startedAt);
+    else if (this.playing.startedAt !== v.startedAt) {
+      // Someone skipped: the same video, from somewhere else.
+      this.playing.startedAt = v.startedAt;
+      this.player?.seek();
+    }
     const p = this.player;
     p?.sync();
 

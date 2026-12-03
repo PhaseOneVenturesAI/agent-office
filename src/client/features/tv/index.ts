@@ -54,6 +54,7 @@ export function installTv(ctx: Ctx, deps: TvDeps) {
         watch: () => deps.watch(),
         toggleShare: () => deps.toggleShare(),
         openVolume: () => deps.showSettings('sound'),
+        position: () => screen.position(),
       }),
     ),
   });

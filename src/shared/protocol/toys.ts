@@ -26,6 +26,8 @@ export type JukeboxClientMsg =
 export type TvClientMsg =
   /** Put a YouTube video on the office TV, from the start, for everyone on the floor. */
   | { t: 'tv.play'; url: string }
+  /** Jump the TV's video to `at` seconds in, for everyone on the floor. */
+  | { t: 'tv.seek'; at: number }
   /** Take the video off the TV. */
   | { t: 'tv.stop' };
 
