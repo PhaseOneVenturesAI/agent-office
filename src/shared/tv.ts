@@ -20,6 +20,18 @@ export interface TvState {
   video: TvVideo | null;
 }
 
+/** The furthest a seek can go, in seconds: past a video's end it just shows as ended. */
+export const TV_SEEK_MAX = 24 * 60 * 60;
+
+/** `s` seconds as 1:05 or 1:02:05. */
+export function tvTime(s: number): string {
+  const t = Math.max(0, Math.floor(s));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
 /** The video in a YouTube link someone pasted for the TV, or why it can't go on. */
 export function checkTvUrl(raw: unknown): { id: string; url: string } | { error: string } {
   const s = typeof raw === 'string' ? raw.trim() : '';

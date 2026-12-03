@@ -50,6 +50,7 @@ export function installTv(ctx: Ctx, deps: TvDeps) {
         sharing: () => ctx.voice.sharing,
         watch: () => deps.watch(),
         toggleShare: () => deps.toggleShare(),
+        position: () => screen.position(),
       }),
     ),
   });
